@@ -1,10 +1,11 @@
-import { query, QueryCtx } from "../_generated/server";
+import { v } from "convex/values";
+import { internalQuery, query, QueryCtx } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { OfficialUploadData, UploadData, UserUploadData } from "../types";
-import { Id } from "../_generated/dataModel";
+import { Doc, Id } from "../_generated/dataModel";
 
 /**
- * Gets the metadata for the uploads of the user
+ * Gets the metadata for the uploads of the user, newest first
  * */
 export const getUserUploads = query({
   handler: async (ctx): Promise<UserUploadData[]> => {
@@ -13,6 +14,7 @@ export const getUserUploads = query({
     const userUploads = await ctx.db
       .query("userUploads")
       .withIndex("by_userId", (q) => q.eq("userId", user._id))
+      .order("desc")
       .collect();
 
     return Promise.all(
@@ -28,22 +30,53 @@ export const getUserUploads = query({
 });
 
 /**
- * the latest official upload data
+ * the latest official upload data, null if there is none
  */
 export const getLatestOfficialUploadData = query({
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<OfficialUploadData | null> => {
     const latest = await ctx.db.query("officialUploads").order("desc").first();
-    if (!latest) {
-      return;
-    }
-
-    return {
-      ...(await getUploadData(ctx, latest)),
-      officialUploadId: latest._id,
-      officialUploadTime: latest._creationTime,
-    } satisfies OfficialUploadData;
+    return latest ? toOfficialUploadData(ctx, latest) : null;
   },
 });
+
+/**
+ * the official upload before the latest one, null if there is none
+ */
+export const getPreviousOfficialUploadData = query({
+  handler: async (ctx): Promise<OfficialUploadData | null> => {
+    const [, previous] = await ctx.db
+      .query("officialUploads")
+      .order("desc")
+      .take(2);
+    return previous ? toOfficialUploadData(ctx, previous) : null;
+  },
+});
+
+/**
+ * the id of the upload with the given file hash, null if there is none
+ */
+export const getUploadIdFromHash = internalQuery({
+  args: { hash: v.string() },
+  handler: async (ctx, args): Promise<Id<"uploads"> | null> => {
+    const upload = await ctx.db
+      .query("uploads")
+      .withIndex("by_hash", (q) => q.eq("hash", args.hash))
+      .first();
+    return upload?._id ?? null;
+  },
+});
+
+async function toOfficialUploadData(
+  ctx: QueryCtx,
+  doc: Doc<"officialUploads">,
+): Promise<OfficialUploadData> {
+  return {
+    ...(await getUploadData(ctx, doc)),
+    officialUploadId: doc._id,
+    officialUploadTime: doc._creationTime,
+    comments: doc.comments,
+  };
+}
 
 /**
  * Helper function to return an upload data from the given userOrOfficialUpload

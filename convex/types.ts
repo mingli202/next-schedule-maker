@@ -31,10 +31,6 @@ export const SavedScheduleInput = v.object({
   ),
 });
 
-export const NewUpload = v.object({
-  uploadId: v.id("uploads"),
-});
-
 export const UploadData = v.object({
   storageUrl: v.string(),
   semester: v.string(),
@@ -51,18 +47,26 @@ export const OfficialUploadData = v.object({
   ...UploadData.fields,
   officialUploadId: v.id("officialUploads"),
   officialUploadTime: v.number(),
+  comments: v.array(v.string()),
 });
 
 export const OfficialUploadMetaData = z.object({
   comments: z.array(z.string()),
 });
 
+export const UploadResponse = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("user"), userUploadId: z.string() }),
+  z.object({ type: z.literal("official"), officialUploadId: z.string() }),
+]);
+
+export const UploadErrorResponse = z.object({ error: z.string() });
+
 export type CollectionPolicy = typeof CollectionPolicy.type;
 export type SavedSection = z.infer<typeof SavedSection>;
 export type SavedSchedule = z.infer<typeof SavedSchedule>;
 export type SavedScheduleInput = typeof SavedScheduleInput.type;
-export type NewUpload = typeof NewUpload.type;
 export type UploadData = typeof UploadData.type;
 export type UserUploadData = typeof UserUploadData.type;
 export type OfficialUploadData = typeof OfficialUploadData.type;
 export type OfficialUploadMetaData = z.infer<typeof OfficialUploadMetaData>;
+export type UploadResponse = z.infer<typeof UploadResponse>;

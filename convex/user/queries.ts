@@ -1,4 +1,4 @@
-import { query } from "../_generated/server";
+import { internalQuery, query } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "./helpers";
 
 /**
@@ -9,4 +9,11 @@ export const getUserRole = query({
     const { user } = await getUserIdFromFirebaseId(ctx);
     return user?.role;
   },
+});
+
+/**
+ * Gets the current user, null if the user row does not exist
+ */
+export const getCurrentUser = internalQuery({
+  handler: async (ctx) => (await getUserIdFromFirebaseId(ctx)).user,
 });

@@ -13,11 +13,8 @@ http.route({
 http.route({
   path: "/sections/parse-pdf",
   method: "OPTIONS",
-  handler: httpAction(async () =>
-    Response.json(null, {
-      status: 204,
-      headers: corsHeaders,
-    }),
+  handler: httpAction(
+    async () => new Response(null, { status: 204, headers: corsHeaders }),
   ),
 });
 

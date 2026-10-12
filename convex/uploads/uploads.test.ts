@@ -1,0 +1,289 @@
+/// <reference types="vite/client" />
+import { convexTest, type TestConvex } from "convex-test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type Mock,
+  test,
+  vi,
+} from "vitest";
+import { api } from "../_generated/api";
+import schema from "../schema";
+import { modules } from "../test.setup";
+import type { ParsedPdf, Section } from "../types.generated";
+
+const SECTION: Section = {
+  id: "1",
+  course: "Science",
+  section: "00001",
+  domain: "CS",
+  code: "420-110-AB",
+  title: "Intro to Programming",
+  leclabs: [
+    {
+      title: "Lecture",
+      type: "lecture",
+      prof: "Smith, Alice",
+      rating: null,
+      dayTimes: [{ day: "M", startTimeHhmm: "0900", endTimeHhmm: "1000" }],
+    },
+  ],
+  more: "",
+  viewData: [{ "1": [1, 3] }],
+};
+
+const PARSED: ParsedPdf = {
+  semester: "Fall 2026",
+  sectionsById: { [SECTION.id]: SECTION },
+};
+
+const PDF_A = "%PDF-1.4 schedule A";
+
+type FetchFn = (...args: Parameters<typeof fetch>) => Promise<Response>;
+let backendMock: Mock<FetchFn>;
+
+type T = TestConvex<typeof schema>;
+
+function setup(): T {
+  return convexTest(schema, modules);
+}
+
+async function seedUser(t: T, firebaseId: string, role?: "admin") {
+  await t.run((ctx) =>
+    ctx.db.insert("users", {
+      firebaseId,
+      collectionPolicy: "on",
+      schedulesVersion: 0,
+      role,
+    }),
+  );
+  return t.withIdentity({ subject: firebaseId });
+}
+
+function upload(
+  as: Pick<T, "fetch">,
+  { content = PDF_A, official }: { content?: string; official?: string } = {},
+) {
+  const fd = new FormData();
+  fd.set(
+    "file",
+    new File([content], "a.pdf", { type: "application/pdf" }),
+  );
+  if (official !== undefined) {
+    fd.set("official", official);
+  }
+  return as.fetch("/sections/parse-pdf", { method: "POST", body: fd });
+}
+
+async function counts(t: T) {
+  return t.run(async (ctx) => ({
+    uploads: (await ctx.db.query("uploads").collect()).length,
+    storage: (await ctx.db.system.query("_storage").collect()).length,
+    officialUploads: (await ctx.db.query("officialUploads").collect()).length,
+  }));
+}
+
+beforeEach(() => {
+  vi.stubEnv("BACKEND_URL", "http://backend.test");
+  backendMock = vi.fn<FetchFn>(async () => Response.json(PARSED));
+  vi.stubGlobal("fetch", backendMock);
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+describe("POST /sections/parse-pdf", () => {
+  test("rejects unauthenticated requests without parsing", async () => {
+    const t = setup();
+
+    const res = await upload(t);
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(backendMock).not.toHaveBeenCalled();
+    expect(await counts(t)).toMatchObject({ uploads: 0, storage: 0 });
+  });
+
+  test("stores a user upload with the parsed sections", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice");
+
+    const res = await upload(alice);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ type: "user" });
+
+    const uploads = await alice.query(api.uploads.queries.getUserUploads);
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]).toMatchObject({
+      displayName: "a.pdf",
+      semester: "Fall 2026",
+    });
+
+    const stored = await t.run(async (ctx) => {
+      const [row] = await ctx.db.query("uploads").collect();
+      const blob = await ctx.storage.get(row.storageId);
+      return JSON.parse(await blob!.text());
+    });
+    expect(stored).toStrictEqual(PARSED.sectionsById);
+  });
+
+  test("dedupes the same pdf across users and repeat uploads", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice");
+    const bob = await seedUser(t, "bob");
+
+    await upload(alice);
+    expect((await upload(bob)).status).toBe(200);
+    expect((await upload(alice)).status).toBe(200);
+
+    expect(backendMock).toHaveBeenCalledTimes(1);
+    expect(await counts(t)).toMatchObject({ uploads: 1, storage: 1 });
+    expect(await alice.query(api.uploads.queries.getUserUploads)).toHaveLength(
+      1,
+    );
+    expect(await bob.query(api.uploads.queries.getUserUploads)).toHaveLength(1);
+  });
+
+  test("forbids non admins from publishing official uploads", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice");
+
+    const res = await upload(alice, {
+      official: JSON.stringify({ comments: [] }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(await counts(t)).toMatchObject({ officialUploads: 0 });
+  });
+
+  test("publishes an official upload once per latest pdf", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice");
+    const admin = await seedUser(t, "admin", "admin");
+    await upload(alice);
+
+    const official = JSON.stringify({ comments: ["hi"] });
+    const first = await upload(admin, { official });
+
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ type: "official" });
+    const latest = await t.query(
+      api.uploads.queries.getLatestOfficialUploadData,
+    );
+    expect(latest?.comments).toStrictEqual(["hi"]);
+
+    const second = await upload(admin, { official });
+    expect(second.status).toBe(409);
+    expect(await counts(t)).toMatchObject({ officialUploads: 1 });
+  });
+
+  test("rejects malformed official metadata", async () => {
+    const t = setup();
+    const admin = await seedUser(t, "admin", "admin");
+
+    const res = await upload(admin, { official: "nope" });
+
+    expect(res.status).toBe(400);
+    expect(backendMock).not.toHaveBeenCalled();
+  });
+
+  test("surfaces backend failures as readable errors without storing", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice");
+
+    backendMock.mockResolvedValueOnce(new Response("boom", { status: 500 }));
+    const failed = await upload(alice);
+    expect(failed.status).toBe(502);
+    expect(failed.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await failed.json()).toStrictEqual({
+      error: "Failed to parse the pdf",
+    });
+
+    backendMock.mockResolvedValueOnce(
+      Response.json(
+        { detail: "Could not parse PDF: boom" },
+        { status: 400 },
+      ),
+    );
+    const rejected = await upload(alice);
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toStrictEqual({
+      error: "Could not parse PDF: boom",
+    });
+
+    expect(await counts(t)).toMatchObject({ uploads: 0, storage: 0 });
+  });
+});
+
+describe("deleteUserUpload", () => {
+  test("ignores deleting another user's upload", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice");
+    const bob = await seedUser(t, "bob");
+    await upload(alice);
+    const [aliceUpload] = await alice.query(
+      api.uploads.queries.getUserUploads,
+    );
+
+    await bob.mutation(api.uploads.mutations.deleteUserUpload, {
+      userUploadId: aliceUpload.userUploadId,
+    });
+
+    expect(await alice.query(api.uploads.queries.getUserUploads)).toHaveLength(
+      1,
+    );
+  });
+
+  test("keeps shared uploads and deletes them once unreferenced", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice");
+    const bob = await seedUser(t, "bob");
+    await upload(alice);
+    await upload(bob);
+    const [aliceUpload] = await alice.query(
+      api.uploads.queries.getUserUploads,
+    );
+    const [bobUpload] = await bob.query(api.uploads.queries.getUserUploads);
+
+    await alice.mutation(api.uploads.mutations.deleteUserUpload, {
+      userUploadId: aliceUpload.userUploadId,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const survivor = await t.run((ctx) => ctx.db.query("uploads").first());
+    expect(survivor).not.toBeNull();
+    expect(survivor?.deleteScheduleId).toBeUndefined();
+
+    await bob.mutation(api.uploads.mutations.deleteUserUpload, {
+      userUploadId: bobUpload.userUploadId,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await counts(t)).toMatchObject({ uploads: 0, storage: 0 });
+  });
+
+  test("re-uploading before the deletion runs cancels it", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice");
+    await upload(alice);
+    const [aliceUpload] = await alice.query(
+      api.uploads.queries.getUserUploads,
+    );
+
+    await alice.mutation(api.uploads.mutations.deleteUserUpload, {
+      userUploadId: aliceUpload.userUploadId,
+    });
+    expect((await upload(alice)).status).toBe(200);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await counts(t)).toMatchObject({ uploads: 1, storage: 1 });
+    expect(backendMock).toHaveBeenCalledTimes(1);
+  });
+});

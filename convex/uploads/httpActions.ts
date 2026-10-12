@@ -1,10 +1,8 @@
-import { env, httpAction } from "../_generated/server";
-import { api, internal } from "../_generated/api";
-import { ParsedPdf, SectionsDiff } from "../types.generated";
-import { NewUpload, OfficialUploadMetaData } from "../types";
-import { GenericActionCtx } from "convex/server";
+import { ActionCtx, env, httpAction } from "../_generated/server";
+import { internal } from "../_generated/api";
+import { ParsedPdf } from "../types.generated";
+import { OfficialUploadMetaData } from "../types";
 import { corsHeaders } from "../cors";
-import { getSectionsDiff } from "../sectionDiff";
 
 /**
  * hash the given file
@@ -17,198 +15,187 @@ async function hashFile(file: File): Promise<string> {
     .join("");
 }
 
-export const postUpload = httpAction(async (ctx, req) => {
-  const formData = await req.formData();
-  const file = formData.get("file");
-
-  if (!(file instanceof File)) {
-    return Response.json({ error: "no file uploaded" }, { status: 400 });
-  }
-
-  if (file.type !== "application/pdf") {
-    return Response.json({ error: "File is not a pdf" }, { status: 400 });
-  }
-
-  const hash = await hashFile(file);
-
-  let upload = await ctx.runMutation(
-    internal.uploads.mutations.getUploadFromHash,
-    {
-      hash,
-    },
-  );
-
-  let parsedPdf: ParsedPdf | undefined = undefined;
-  if (!upload) {
-    [upload, parsedPdf] = await newUpload(ctx, formData, file.name, hash);
-  }
-
-  const officialUploadData = getOfficialUploadData(formData);
-  if (officialUploadData) {
-    // if no parsed pdf, it's not a new upload
-    if (!parsedPdf) {
-      return new Response(null, {
-        status: 304, // Not Modified
-        headers: { ...corsHeaders },
-      });
-    }
-    await newOfficialUpload(
-      ctx,
-      upload,
-      file.name,
-      officialUploadData,
-      parsedPdf,
-    );
-  } else {
-    await newUserOrOfficialUpload(ctx, upload, file.name);
-  }
-
-  return new Response(null, {
-    status: 200,
-    headers: { ...corsHeaders },
-  });
-});
-
-/**
- * store in db a new user upload with the given existing upload
- * */
-async function newUserOrOfficialUpload(
-  ctx: GenericActionCtx<any>,
-  upload: NewUpload,
-  displayName: string,
-) {
-  await ctx.runMutation(internal.uploads.mutations.newUserUpload, {
-    uploadId: upload.uploadId,
-    displayName,
-  });
-}
-
-/**
- * Makes a new official upload, fetches the old official upload to compute diffs
- * @param ctx
- * @param upload
- * @param displayName
- * @param officialUploadMetaData
- */
-async function newOfficialUpload(
-  ctx: GenericActionCtx<any>,
-  upload: NewUpload,
-  displayName: string,
-  officialUploadMetaData: OfficialUploadMetaData,
-  oldParsedPdf: ParsedPdf,
-) {
-  const latestOfficialUpload = await ctx.runQuery(
-    api.uploads.queries.getLatestOfficialUploadData,
-  );
-  let sectionsDiff: SectionsDiff | undefined = undefined;
-
-  // only compute section diffs for the same semester
-  if (
-    latestOfficialUpload &&
-    latestOfficialUpload.semester === oldParsedPdf.semester
-  ) {
-    const url = latestOfficialUpload.storageUrl;
-    const newSectionsById = await fetchLastOfficialUpload(url);
-
-    if (newSectionsById) {
-      sectionsDiff = getSectionsDiff(
-        oldParsedPdf.sectionsById,
-        newSectionsById,
-      );
-    }
-  }
-
-  await ctx.runMutation(internal.uploads.mutations.newOfficialUpload, {
-    uploadId: upload.uploadId,
-    displayName: displayName,
-    comments: officialUploadMetaData.comments,
-    sectionsDiff,
-  });
-}
-
-/**
- *
- * @returns the sections of the last. May be undefined if no prior data was stored
- */
-async function fetchLastOfficialUpload(
-  url: string,
-): Promise<ParsedPdf["sectionsById"] | undefined> {
-  const res = await fetch(url);
-
-  if (!res.ok) {
-    return;
-  }
-
-  return await res.json();
-}
-
-/**
- * store in db a new upload and user upload
- * will fetch from fastapi backend to parse the data
- * */
-async function newUpload(
-  ctx: GenericActionCtx<any>,
-  formData: FormData,
-  displayName: string,
-  hash: string,
-) {
-  const parsedPdf = await getParsedPdf(formData);
-  const sectionsBlob = toBlob(parsedPdf.sectionsById);
-  const storageId = await ctx.storage.store(sectionsBlob);
-
-  return [
-    await ctx.runMutation(internal.uploads.mutations.newUpload, {
-      semester: parsedPdf.semester,
-      storageId,
-      displayName,
-      hash,
-    }),
-    parsedPdf,
-  ] as const;
-}
-
-/**
- *
- * @param formData containing the file data
- * @returns the parsed pdf
- */
-async function getParsedPdf(formData: FormData): Promise<ParsedPdf> {
-  const fileOnlyFormdata = new FormData();
-  fileOnlyFormdata.set("file", formData.get("file")!);
-
-  const url = `${env.BACKEND_URL}/sections/parse-pdf`;
-  const res = await fetch(url, {
-    method: "POST",
-    body: formData,
-  });
-
-  if (!res.ok) {
-    throw new Error("fetch data from storage url error");
-  }
-
-  return (await res.json()) as ParsedPdf;
-}
-
 function toBlob<T>(data: T): Blob {
   const json = JSON.stringify(data);
   return new Blob([json], { type: "application/json" });
 }
 
-/**
- * gets the official upload data from the given formData
- * @param formData
- * @returns
- */
-function getOfficialUploadData(
-  formData: FormData,
-): OfficialUploadMetaData | undefined {
-  const officialUploadDataEntry = formData.get("official");
-  if (officialUploadDataEntry) {
-    const parsedDataEntry = OfficialUploadMetaData.safeParse(
-      officialUploadDataEntry,
+function json(body: unknown, status: number) {
+  return Response.json(body, { status, headers: corsHeaders });
+}
+
+export const postUpload = httpAction(async (ctx, req) => {
+  try {
+    return await handleUpload(ctx, req);
+  } catch (e) {
+    console.error(e);
+    return json({ error: "Internal error" }, 500);
+  }
+});
+
+async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
+  if (!(await ctx.auth.getUserIdentity())) {
+    return json({ error: "Log in to upload a pdf" }, 401);
+  }
+
+  const user = await ctx.runQuery(internal.user.queries.getCurrentUser);
+  if (!user) {
+    return json({ error: "User not found" }, 403);
+  }
+
+  const formData = await req.formData();
+  const file = formData.get("file");
+
+  if (!(file instanceof File)) {
+    return json({ error: "No file uploaded" }, 400);
+  }
+
+  if (file.type !== "application/pdf") {
+    return json({ error: "File is not a pdf" }, 400);
+  }
+
+  const official = parseOfficialMetaData(formData.get("official"));
+  if (official === "invalid") {
+    return json({ error: "Invalid official metadata" }, 400);
+  }
+  if (official && user.role !== "admin") {
+    return json({ error: "Only admins can publish official uploads" }, 403);
+  }
+
+  const hash = await hashFile(file);
+  let uploadId = await ctx.runQuery(
+    internal.uploads.queries.getUploadIdFromHash,
+    { hash },
+  );
+
+  if (!uploadId) {
+    const result = await parsePdf(file);
+    if (!result.ok) {
+      return json({ error: result.error }, result.status);
+    }
+
+    const storageId = await ctx.storage.store(
+      toBlob(result.parsed.sectionsById),
     );
-    if (parsedDataEntry.success) {
-      return parsedDataEntry.data;
+    const upload = await ctx.runMutation(internal.uploads.mutations.newUpload, {
+      semester: result.parsed.semester,
+      storageId,
+      hash,
+    });
+    uploadId = upload.uploadId;
+
+    // a concurrent upload of the same pdf won the race
+    if (!upload.created) {
+      await ctx.storage.delete(storageId);
     }
   }
+
+  if (official) {
+    const officialUploadId = await ctx.runMutation(
+      internal.uploads.mutations.newOfficialUpload,
+      { uploadId, displayName: file.name, comments: official.comments },
+    );
+    if (!officialUploadId) {
+      return json(
+        { error: "This pdf is already the latest official upload" },
+        409,
+      );
+    }
+    return json({ type: "official", officialUploadId }, 200);
+  }
+
+  const userUploadId = await ctx.runMutation(
+    internal.uploads.mutations.newUserUpload,
+    { uploadId, displayName: file.name },
+  );
+  return json({ type: "user", userUploadId }, 200);
+}
+
+/**
+ * parses the `official` form field
+ * @returns undefined when absent, "invalid" when malformed
+ */
+function parseOfficialMetaData(
+  entry: FormDataEntryValue | null,
+): OfficialUploadMetaData | undefined | "invalid" {
+  if (entry === null) {
+    return undefined;
+  }
+  if (typeof entry !== "string") {
+    return "invalid";
+  }
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(entry);
+  } catch {
+    return "invalid";
+  }
+
+  const parsed = OfficialUploadMetaData.safeParse(raw);
+  return parsed.success ? parsed.data : "invalid";
+}
+
+type ParsePdfResult =
+  | { ok: true; parsed: ParsedPdf }
+  | { ok: false; status: 400 | 502; error: string };
+
+/**
+ * parses the given pdf with the fastapi backend
+ */
+async function parsePdf(file: File): Promise<ParsePdfResult> {
+  const formData = new FormData();
+  formData.set("file", file, file.name);
+
+  const failed = {
+    ok: false,
+    status: 502,
+    error: "Failed to parse the pdf",
+  } as const;
+
+  let res: Response;
+  try {
+    res = await fetch(`${env.BACKEND_URL}/sections/parse-pdf`, {
+      method: "POST",
+      body: formData,
+    });
+  } catch (e) {
+    console.error("pdf parsing backend unreachable", e);
+    return failed;
+  }
+
+  if (res.ok) {
+    return { ok: true, parsed: (await res.json()) as ParsedPdf };
+  }
+
+  const text = await res.text();
+  if (res.status >= 400 && res.status < 500) {
+    const detail = parseDetail(text);
+    if (detail !== undefined) {
+      return { ok: false, status: 400, error: detail };
+    }
+  }
+
+  console.error(`pdf parsing failed (${res.status}): ${text}`);
+  return failed;
+}
+
+/**
+ * the string `detail` field of a fastapi error body, if any
+ */
+function parseDetail(text: string): string | undefined {
+  try {
+    const body: unknown = JSON.parse(text);
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      "detail" in body &&
+      typeof body.detail === "string"
+    ) {
+      return body.detail;
+    }
+  } catch {
+    // not json
+  }
+  return undefined;
 }
