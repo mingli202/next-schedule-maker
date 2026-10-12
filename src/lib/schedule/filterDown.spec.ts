@@ -119,12 +119,6 @@ const store: SectionStore = {
       .filter((prof) => prof.trim() !== ""),
   ),
   filename: "",
-  sectionsDiff: {
-    previousSectionsChanged: [],
-    sectionsAdded: [],
-    sectionsRemoved: [],
-  },
-  comments: [],
 };
 
 const filterDown = (sectionStore: SectionStore, search: SearchSectionParams) =>

@@ -34,7 +34,13 @@ export function dayTimeFrom(...args: unknown[]): DayTime {
     };
   }
 
-  const [, , day, start, end] = args as [number, number, string, string, string];
+  const [, , day, start, end] = args as [
+    number,
+    number,
+    string,
+    string,
+    string,
+  ];
   return {
     day,
     startTimeHhmm: start,

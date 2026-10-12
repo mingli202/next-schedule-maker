@@ -34,9 +34,12 @@ export function useFormState<T>(
     }
     _isPending.current = true;
     setIsPending(true);
-    setMessage(await submitHandlerRef.current(e));
-    _isPending.current = false;
-    setIsPending(false);
+    try {
+      setMessage(await submitHandlerRef.current(e));
+    } finally {
+      _isPending.current = false;
+      setIsPending(false);
+    }
   }, []);
 
   const reset = useCallback(() => setMessage(undefined), []);

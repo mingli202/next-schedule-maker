@@ -1,3 +1,4 @@
+import { convexQuery } from "@convex-dev/react-query";
 import { TanStackDevtools } from "@tanstack/react-devtools";
 import {
   createRootRouteWithContext,
@@ -5,9 +6,12 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
+import { api } from "convex/_generated/api";
 import { useEffect } from "react";
+import { useDataSourceSync } from "src/hooks";
+import { officialToSource } from "src/lib/store/data-source";
 import {
-  allSectionsQueryOptions,
+  sectionStoreQueryOptions,
   useSectionStore,
 } from "src/lib/store/section";
 import { postWorkerMessage, terminateWorker } from "src/lib/store/worker";
@@ -108,13 +112,19 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         : undefined,
     ],
   }),
-  loader: ({ context }) => {
-    return context.queryClient.ensureQueryData(allSectionsQueryOptions());
+  loader: async ({ context }) => {
+    const official = await context.queryClient.ensureQueryData(
+      convexQuery(api.uploads.queries.getLatestOfficialUploadData, {}),
+    );
+    await context.queryClient.ensureQueryData(
+      sectionStoreQueryOptions(official ? officialToSource(official) : null),
+    );
   },
   shellComponent: RootDocument,
 });
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  useDataSourceSync();
   const data = useSectionStore();
   postWorkerMessage({ type: "init", sectionStore: data });
 

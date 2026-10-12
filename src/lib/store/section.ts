@@ -1,166 +1,127 @@
+import { convexQuery } from "@convex-dev/react-query";
+import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { api } from "convex/_generated/api";
+import { useDeferredValue, useMemo } from "react";
+import { useUserUploads } from "src/hooks/useUserUploads";
+import { SectionByIdSchema, type SectionStore } from "src/types";
+import type { Section } from "src/types/generated";
 import {
-  queryOptions,
-  type UseSuspenseQueryOptions,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
-import type { Id } from "convex/_generated/dataModel";
-import type { SectionStore } from "src/types";
-import { GlobalAllSections, Section } from "src/types/generated";
-import { z } from "zod";
-import { type DataSource, useDataSourceStore } from "./data-source";
+  OFFICIAL_SOURCE_KEY,
+  officialToSource,
+  type SectionsSource,
+  type SourceKey,
+  useDataSourceStore,
+  userUploadToSource,
+} from "./data-source";
 
-export const SECTION_STORE_KEY = "section-store";
+const SECTION_STORE_KEY = "section-store";
 
-type SectionStoreQuery = UseSuspenseQueryOptions<
-  // biome-ignore lint/suspicious/noExplicitAny: <why can't it resolve correctly>
-  any,
-  Error,
-  SectionStore,
-  // biome-ignore lint/suspicious/noExplicitAny: <query key type differs>
-  any
->;
+/** Plain JSON so the cache can be dehydrated during SSR */
+type RawSectionStore = {
+  semester: string;
+  filename: string;
+  sectionsById: Record<string, Section>;
+};
 
-const sharedOptions = {
-  staleTime: Infinity,
-  gcTime: 0,
-  retry: 5,
-  retryDelay: (count: number) => {
-    // exponential backoff + random jitter
-    const baseDelay = 2 ** count;
-    const jitter = (baseDelay * (Math.random() - 0.5)) / 5;
-    return baseDelay + jitter;
-  },
-} as const;
-
-/**
- * The query options
- * */
-export const allSectionsQueryOptions = (
-  source: DataSource = { type: "latest" },
-): SectionStoreQuery => {
-  if (source.type === "latest") {
-    return queryOptions({
-      queryKey: [SECTION_STORE_KEY, source.type],
-      queryFn: ({ signal }) => fetchFromBackend(signal),
-      ...sharedOptions,
-      select: mapBackendOutput,
-    });
-  }
-
-  return queryFromConvex(
-    source.userUploadId,
-    source.storageUrl,
-    source.semester,
-    source.displayName,
-  );
+const EMPTY_SECTION_STORE: RawSectionStore = {
+  semester: "No data",
+  filename: "no official upload yet",
+  sectionsById: {},
 };
 
 /**
- * The section store
+ * The query options for the sections of the given source.
+ * null means there is no official upload yet
  * */
-export function useSectionStore(): SectionStore {
-  const source = useDataSourceStore((s) => s.dataSource);
-
-  const { data } = useSuspenseQuery(allSectionsQueryOptions(source));
-  return data;
-}
-
-/**
- * Fetch the global all sections from the backend
- * */
-export async function fetchFromBackend(
-  signal: AbortSignal,
-): Promise<GlobalAllSections> {
-  const res = await fetch(
-    `${import.meta.env.VITE_BACKEND_URL}/global-all-sections`,
-    { signal },
-  );
-
-  if (!res.ok) {
-    throw new Error("Failed to fetch from backend", {
-      cause: res.statusText,
-    });
-  }
-
-  const json = await res.json();
-  return GlobalAllSections.parse(json);
-}
-
-/**
- * returns the SectionStore from the given globalAllSections
- * */
-function mapBackendOutput(globalAllSections: GlobalAllSections): SectionStore {
-  const sections = Object.entries(globalAllSections.sectionsById);
-
-  const sectionsById = new Map(sections);
-  const professors = profsFromSections(sections);
-
-  return {
-    semester: globalAllSections.semester,
-    filename: globalAllSections.filename,
-    comments: globalAllSections.comments,
-    sectionsDiff: globalAllSections.sectionsDiff ?? undefined,
-    sectionsById,
-    professors,
-  } satisfies SectionStore;
-}
-
-/**
- * The convex query
- * */
-function queryFromConvex(
-  userUploadId: Id<"userUploads">,
-  storageUrl: string,
-  semester: string,
-  displayName: string,
-) {
+export function sectionStoreQueryOptions(source: SectionsSource | null) {
   return queryOptions({
-    queryKey: [SECTION_STORE_KEY, userUploadId],
-    queryFn: ({ signal }) => fetchFromStorage(storageUrl, signal),
-    ...sharedOptions,
-    select: (d) => mapConvexOutput(d, semester, displayName),
+    queryKey: [SECTION_STORE_KEY, source?.id ?? "none"],
+    queryFn: async ({ signal }): Promise<RawSectionStore> => {
+      if (!source) {
+        return EMPTY_SECTION_STORE;
+      }
+
+      const res = await fetch(source.storageUrl, { signal });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch sections (${res.status})`);
+      }
+
+      return {
+        semester: source.semester,
+        filename: source.displayName,
+        sectionsById: SectionByIdSchema.parse(await res.json()),
+      };
+    },
+    select: toSectionStore,
+    staleTime: Infinity,
+    retry: 5,
+    retryDelay: (count) => {
+      // exponential backoff + random jitter
+      const base = Math.min(1000 * 2 ** count, 30_000);
+      return base + (base * (Math.random() - 0.5)) / 5;
+    },
   });
 }
 
 /**
- * fetch the sections from the storage url
+ * module level so react-query memoizes the select result
  * */
-async function fetchFromStorage(
-  url: string,
-  signal: AbortSignal,
-): Promise<Record<string, Section>> {
-  const res = await fetch(url, { signal });
-  return z.record(z.string(), Section).parse(await res.json());
-}
-
-/**
- * The select function to convert it into a SectionStore
- * */
-function mapConvexOutput(
-  sectionsById: Record<string, Section>,
-  semester: string,
-  displayName: string,
-): SectionStore {
-  const sections = Object.entries(sectionsById);
-  const sectionsByIdMap = new Map(sections);
-  const professors = profsFromSections(sections);
+function toSectionStore(raw: RawSectionStore): SectionStore {
+  const sections = Object.entries(raw.sectionsById);
 
   return {
-    semester: semester,
-    comments: [],
-    filename: displayName,
-    sectionsById: sectionsByIdMap,
-    professors: professors,
+    semester: raw.semester,
+    filename: raw.filename,
+    sectionsById: new Map(sections),
+    professors: new Set(
+      sections
+        .flatMap(([, section]) => section.leclabs.map((leclab) => leclab.prof))
+        .filter((prof) => prof.trim() !== ""),
+    ),
   };
 }
 
 /**
- * returns set of unique profs from the given sections
+ * The latest official upload as a source, null if there is none
  * */
-function profsFromSections(sections: [string, Section][]): Set<string> {
-  return new Set(
-    sections
-      .flatMap(([_, section]) => section.leclabs.map((leclab) => leclab.prof))
-      .filter((prof) => prof.trim() !== ""),
+export function useLatestOfficialSource(): SectionsSource | null {
+  const { data } = useSuspenseQuery(
+    convexQuery(api.uploads.queries.getLatestOfficialUploadData, {}),
   );
+  return useMemo(() => (data ? officialToSource(data) : null), [data]);
+}
+
+/**
+ * The currently selected source, falling back to the official one when the
+ * selected upload is unavailable. Identity is stable across renders
+ * */
+export function useSectionsSource(): SectionsSource | null {
+  const selection = useDataSourceStore((s) => s.selection);
+  const official = useLatestOfficialSource();
+  const userUploads = useUserUploads();
+
+  return useMemo(() => {
+    if (selection.type === "upload") {
+      const found = userUploads?.find(
+        (u) => u.userUploadId === selection.userUploadId,
+      );
+      if (found) {
+        return userUploadToSource(found);
+      }
+    }
+    return official;
+  }, [selection, official, userUploads]);
+}
+
+export function useSectionsSourceKey(): SourceKey {
+  return useSectionsSource()?.key ?? OFFICIAL_SOURCE_KEY;
+}
+
+/**
+ * The section store. Keeps showing the previous data while a newly selected
+ * source loads instead of suspending
+ * */
+export function useSectionStore(): SectionStore {
+  const source = useDeferredValue(useSectionsSource());
+  return useSuspenseQuery(sectionStoreQueryOptions(source)).data;
 }

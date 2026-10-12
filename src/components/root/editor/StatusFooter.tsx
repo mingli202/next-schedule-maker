@@ -6,13 +6,11 @@ import { LittleButton } from "src/components/LittleButton";
 import { ReleaseNotes } from "src/components/ReleaseNotes";
 import { FeedbackDialog } from "src/components/root/editor/FeedbackDialog";
 import { getAuth } from "src/integrations/firebase";
-import { useSectionStore } from "src/lib/store/section";
 import { PdfManagerPopup } from "./PdfManagerPopup";
 
 const auth = getAuth();
 
 export function StatusFooter() {
-  const store = useSectionStore();
   const { isLoading, isAuthenticated } = useConvexAuth();
 
   return (
@@ -33,8 +31,8 @@ export function StatusFooter() {
       </div>
       <div className="flex-1" />
       <FeedbackDialog />
-      <ReleaseNotes store={store} />
-      <PdfManagerPopup store={store} />
+      <ReleaseNotes />
+      <PdfManagerPopup />
     </div>
   );
 }
