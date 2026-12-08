@@ -122,7 +122,7 @@ describe("POST /sections/parse-pdf", () => {
 
   test("stores a user upload with the parsed sections", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
 
     const res = await upload(alice);
 
@@ -146,8 +146,8 @@ describe("POST /sections/parse-pdf", () => {
 
   test("dedupes the same pdf across users and repeat uploads", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
-    const bob = await seedUser(t, "bob");
+    const alice = await seedUser(t, "alice", "admin");
+    const bob = await seedUser(t, "bob", "admin");
 
     await upload(alice);
     expect((await upload(bob)).status).toBe(200);
@@ -161,21 +161,31 @@ describe("POST /sections/parse-pdf", () => {
     expect(await bob.query(api.uploads.queries.getUserUploads)).toHaveLength(1);
   });
 
-  test("forbids non admins from publishing official uploads", async () => {
+  test("forbids non admins from uploading without parsing", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const carol = await seedUser(t, "carol");
 
-    const res = await upload(alice, {
+    const personal = await upload(carol);
+    const official = await upload(carol, {
       official: JSON.stringify({ comments: [] }),
     });
 
-    expect(res.status).toBe(403);
-    expect(await counts(t)).toMatchObject({ officialUploads: 0 });
+    expect(personal.status).toBe(403);
+    expect(official.status).toBe(403);
+    expect(backendMock).not.toHaveBeenCalled();
+    expect(await counts(t)).toMatchObject({
+      uploads: 0,
+      storage: 0,
+      officialUploads: 0,
+    });
+    expect(await carol.query(api.uploads.queries.getUserUploads)).toHaveLength(
+      0,
+    );
   });
 
   test("publishes an official upload once per latest pdf", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
     const admin = await seedUser(t, "admin", "admin");
     await upload(alice);
 
@@ -206,7 +216,7 @@ describe("POST /sections/parse-pdf", () => {
 
   test("surfaces backend failures as readable errors without storing", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
 
     backendMock.mockResolvedValueOnce(new Response("boom", { status: 500 }));
     const failed = await upload(alice);
@@ -337,8 +347,8 @@ describe("POST /sections/parse-pdf", () => {
 describe("deleteUserUpload", () => {
   test("ignores deleting another user's upload", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
-    const bob = await seedUser(t, "bob");
+    const alice = await seedUser(t, "alice", "admin");
+    const bob = await seedUser(t, "bob", "admin");
     await upload(alice);
     const [aliceUpload] = await alice.query(api.uploads.queries.getUserUploads);
 
@@ -353,8 +363,8 @@ describe("deleteUserUpload", () => {
 
   test("keeps shared uploads and deletes them once unreferenced", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
-    const bob = await seedUser(t, "bob");
+    const alice = await seedUser(t, "alice", "admin");
+    const bob = await seedUser(t, "bob", "admin");
     await upload(alice);
     await upload(bob);
     const [aliceUpload] = await alice.query(api.uploads.queries.getUserUploads);
@@ -379,7 +389,7 @@ describe("deleteUserUpload", () => {
 
   test("re-uploading before the deletion runs cancels it", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
     await upload(alice);
     const [aliceUpload] = await alice.query(api.uploads.queries.getUserUploads);
 

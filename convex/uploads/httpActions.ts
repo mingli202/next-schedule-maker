@@ -49,6 +49,11 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
     return json({ error: "User not found" }, 403);
   }
 
+  // TODO: let regular users upload their own pdfs
+  if (user.role !== "admin") {
+    return json({ error: "Only admins can upload pdfs" }, 403);
+  }
+
   const contentLength = Number(req.headers.get("content-length"));
   if (contentLength > MAX_REQUEST_SIZE) {
     return json({ error: "The pdf is too large" }, 413);
@@ -72,9 +77,6 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
   const official = parseOfficialMetaData(formData.get("official"));
   if (official === "invalid") {
     return json({ error: "Invalid official metadata" }, 400);
-  }
-  if (official && user.role !== "admin") {
-    return json({ error: "Only admins can publish official uploads" }, 403);
   }
 
   const reference = {
