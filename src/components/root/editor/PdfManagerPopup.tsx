@@ -1,12 +1,21 @@
-import { Link } from "@tanstack/react-router";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { UploadErrorResponse, UploadResponse } from "convex/types";
-import { LoaderCircle, Trash } from "lucide-react";
+import {
+  CircleAlert,
+  CircleCheck,
+  Database,
+  FileText,
+  LoaderCircle,
+  Trash,
+  Upload,
+  X,
+} from "lucide-react";
 import {
   type ChangeEvent,
-  useCallback,
+  type DragEvent,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
@@ -22,7 +31,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "src/components/ui/dialog";
-import { Label } from "src/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -31,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "src/components/ui/select";
+import { Separator } from "src/components/ui/separator";
 import { Textarea } from "src/components/ui/textarea";
 import {
   Tooltip,
@@ -54,20 +63,41 @@ import {
 } from "src/lib/store/section";
 import { cn, formatTimestampFull, parseTimestamp } from "src/lib/utils";
 
+/**
+ * Shows the current semester. Admins can click it to manage the data source
+ * and upload pdfs; everyone else only sees the label.
+ * */
 export function PdfManagerPopup() {
-  const [open, setOpen] = useState(false);
   const store = useSectionStore();
+  const { isAuthenticated } = useConvexAuth();
+  const isAdmin =
+    useQuery(api.user.queries.getUserRole, isAuthenticated ? {} : "skip") ===
+    "admin";
+
+  const label = (
+    <>
+      {store.semester}
+      <span className="hidden md:block"> ({store.filename})</span>
+    </>
+  );
+
+  if (!isAdmin) {
+    return (
+      <span className="flex items-center gap-1 px-2 py-1 text-xs">{label}</span>
+    );
+  }
+
+  return <PdfManagerDialog label={label} />;
+}
+
+function PdfManagerDialog({ label }: { label: ReactNode }) {
+  const [open, setOpen] = useState(false);
 
   const current = useSectionsSource();
   const official = useLatestOfficialSource();
   const userUploads = useUserUploads() ?? [];
   const setSelection = useDataSourceStore((s) => s.setSelection);
   const deleteUserUpload = useMutation(api.uploads.mutations.deleteUserUpload);
-
-  const { isAuthenticated } = useConvexAuth();
-  const isAdmin =
-    useQuery(api.user.queries.getUserRole, isAuthenticated ? {} : "skip") ===
-    "admin";
 
   const [comparison, setComparison] = useState<{
     from: SectionsSource;
@@ -129,19 +159,25 @@ export function PdfManagerPopup() {
 
   return (
     <>
-      <LittleButton onClick={() => setOpen(true)}>
-        {store.semester}
-        <span className="hidden md:block"> ({store.filename})</span>
-      </LittleButton>
+      <LittleButton onClick={() => setOpen(true)}>{label}</LittleButton>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Data source</DialogTitle>
-            <DialogDescription>
-              Set the source of the data used for the sections.
-            </DialogDescription>
+        <DialogContent className="gap-6 sm:max-w-xl">
+          <DialogHeader className="flex-row items-center gap-3 text-left">
+            <div className="bg-muted grid size-10 shrink-0 place-content-center rounded-xl">
+              <Database className="size-5" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <DialogTitle className="font-heading text-xl">
+                Data source
+              </DialogTitle>
+              <DialogDescription>
+                Choose which data the sections come from, or parse a new PDF.
+              </DialogDescription>
+            </div>
           </DialogHeader>
-          <div className="flex flex-col gap-4">
+
+          <section className="flex flex-col gap-3">
+            <SectionLabel>Active source</SectionLabel>
             <div className="flex w-full gap-2">
               <Select
                 value={
@@ -207,21 +243,16 @@ export function PdfManagerPopup() {
                 title="Delete this upload"
                 disabled={!current?.key.startsWith("upload:")}
                 onClick={handleDelete}
+                className="border-border hover:text-destructive grid size-9 shrink-0 place-content-center rounded-md border p-0 disabled:opacity-30"
               >
-                <Trash className="h-4 w-4" />
+                <Trash className="size-4" />
               </Button>
             </div>
-            {isAuthenticated ? (
-              <UploadPdf isAdmin={isAdmin} onUploaded={setPendingUploadId} />
-            ) : (
-              <p>
-                <Link to="/login" className="underline">
-                  Log in
-                </Link>{" "}
-                to upload your own PDF
-              </p>
-            )}
-          </div>
+          </section>
+
+          <Separator />
+
+          <UploadPdf onUploaded={setPendingUploadId} />
         </DialogContent>
       </Dialog>
       {comparison && (
@@ -238,13 +269,29 @@ export function PdfManagerPopup() {
   );
 }
 
+function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <h3 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
+      {children}
+    </h3>
+  );
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 type UploadPdfProps = {
-  isAdmin: boolean;
   onUploaded: (userUploadId: Id<"userUploads">) => void;
 };
-function UploadPdf({ isAdmin, onUploaded }: UploadPdfProps) {
+function UploadPdf({ onUploaded }: UploadPdfProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | undefined>();
+  const [fileError, setFileError] = useState<string | undefined>();
+  const [isDragging, setIsDragging] = useState(false);
   const [isOfficial, setIsOfficial] = useState(false);
   const [commentsText, setCommentsText] = useState("");
   const { fetchAccessToken } = useAuthFromFirebase();
@@ -308,10 +355,7 @@ function UploadPdf({ isAdmin, onUploaded }: UploadPdfProps) {
       return { type: "error", msg: "Unexpected server response" } as const;
     }
 
-    setFile(undefined);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
+    clearFile();
     setCommentsText("");
     setIsOfficial(false);
 
@@ -322,77 +366,193 @@ function UploadPdf({ isAdmin, onUploaded }: UploadPdfProps) {
     return { type: "success", msg: "Published as the official data" } as const;
   });
 
-  const handleFileInput = useCallback(
-    (e: ChangeEvent<HTMLInputElement, HTMLInputElement>) => {
-      reset();
-      const file = e.target.files?.[0];
-      if (!file) {
-        return;
-      }
-      setFile(file);
-    },
-    [reset],
-  );
+  function clearFile() {
+    setFile(undefined);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  function selectFile(next: File | undefined) {
+    reset();
+    setFileError(undefined);
+    if (!next) {
+      return;
+    }
+    if (next.type !== "application/pdf") {
+      setFileError(`${next.name} is not a pdf`);
+      return;
+    }
+    setFile(next);
+  }
+
+  const handleFileInput = (e: ChangeEvent<HTMLInputElement>) =>
+    selectFile(e.target.files?.[0]);
+
+  const handleDragOver = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    selectFile(e.dataTransfer.files[0]);
+  };
+
+  const status = fileError ? ({ type: "error", msg: fileError } as const) : res;
 
   return (
-    <form className="flex w-full flex-col gap-2" onSubmit={handleSubmit}>
-      <p>Upload a pdf to parse</p>
-      <div className="flex w-full gap-2">
-        <Label
+    <form className="flex w-full flex-col gap-3" onSubmit={handleSubmit}>
+      <SectionLabel>Upload a PDF</SectionLabel>
+
+      <input
+        type="file"
+        accept="application/pdf"
+        className="hidden"
+        name="file"
+        id="pdf-upload"
+        onChange={handleFileInput}
+        ref={fileInputRef}
+      />
+
+      {file ? (
+        <div className="bg-muted/40 flex items-center gap-3 rounded-xl border p-3">
+          <div className="bg-background grid size-10 shrink-0 place-content-center rounded-lg border">
+            <FileText className="text-muted-foreground size-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{file.name}</p>
+            <p className="text-muted-foreground text-xs">
+              {formatFileSize(file.size)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              reset();
+              clearFile();
+            }}
+            disabled={isPending}
+            aria-label="Remove file"
+            className="text-muted-foreground hover:bg-foreground/10 hover:text-foreground rounded-md p-1.5 transition-colors hover:cursor-pointer disabled:pointer-events-none disabled:opacity-50"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : (
+        <label
           htmlFor="pdf-upload"
-          className="border-border hover:border-primary/50 flex-1 rounded-md border-2 border-dashed p-4 transition hover:cursor-pointer"
-        >
-          {isPending ? (
-            <LoaderCircle className="h-4 w-4 animate-spin" />
-          ) : file ? (
-            <span className="truncate">{file.name}</span>
-          ) : (
-            "Select PDF"
+          onDragOver={handleDragOver}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          className={cn(
+            "group flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+            isDragging
+              ? "border-primary bg-primary/5"
+              : "border-border hover:border-primary/40 hover:bg-muted/40",
           )}
-          <input
-            type="file"
-            accept="application/pdf"
-            className="hidden"
-            name="file"
-            id="pdf-upload"
-            onChange={handleFileInput}
-            ref={fileInputRef}
-          />
-        </Label>
-        <Button
-          type="submit"
-          variant={ButtonVariant.Basic}
-          disabled={isPending}
         >
-          Submit
-        </Button>
-      </div>
-      {isAdmin && (
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="publish-official"
-            checked={isOfficial}
-            onCheckedChange={(checked) => setIsOfficial(checked === true)}
+          <div
+            className={cn(
+              "bg-muted grid size-12 place-content-center rounded-full transition-transform duration-200 group-hover:-translate-y-0.5",
+              isDragging && "-translate-y-1 scale-110",
+            )}
+          >
+            <Upload className="size-5" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <p className="text-sm font-medium">
+              {isDragging ? (
+                "Release to select"
+              ) : (
+                <>
+                  Drop a PDF here, or{" "}
+                  <span className="underline underline-offset-4">browse</span>
+                </>
+              )}
+            </p>
+            <p className="text-muted-foreground text-xs">
+              The sections will be parsed from the PDF
+            </p>
+          </div>
+        </label>
+      )}
+
+      <label
+        htmlFor="publish-official"
+        className={cn(
+          "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
+          isOfficial ? "border-primary/50 bg-primary/5" : "hover:bg-muted/40",
+        )}
+      >
+        <Checkbox
+          id="publish-official"
+          className="mt-0.5"
+          checked={isOfficial}
+          onCheckedChange={(checked) => setIsOfficial(checked === true)}
+        />
+        <div className="flex flex-col gap-1">
+          <p className="text-sm leading-none font-medium">
+            Publish as official data
+          </p>
+          <p className="text-muted-foreground text-xs">
+            Replaces the default data for every user
+          </p>
+        </div>
+      </label>
+
+      {isOfficial && (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="release-notes" className="text-sm font-medium">
+            Release notes
+          </label>
+          <Textarea
+            id="release-notes"
+            value={commentsText}
+            onChange={(e) => setCommentsText(e.target.value)}
+            placeholder="One note per line"
           />
-          <Label htmlFor="publish-official">Publish as official data</Label>
         </div>
       )}
-      {isAdmin && isOfficial && (
-        <Textarea
-          value={commentsText}
-          onChange={(e) => setCommentsText(e.target.value)}
-          placeholder="Release notes, one per line"
-        />
-      )}
-      {res && (
-        <p
-          className={cn(
-            res.type === "error" ? "text-destructive" : "text-green-600",
+
+      <div className="mt-1 flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          {status && (
+            <p
+              role="status"
+              className={cn(
+                "flex items-center gap-1.5 text-sm",
+                status.type === "error"
+                  ? "text-destructive"
+                  : "text-green-600 dark:text-green-400",
+              )}
+            >
+              {status.type === "error" ? (
+                <CircleAlert className="size-4 shrink-0" />
+              ) : (
+                <CircleCheck className="size-4 shrink-0" />
+              )}
+              <span className="truncate">{status.msg}</span>
+            </p>
           )}
+        </div>
+        <Button
+          type="submit"
+          variant={ButtonVariant.Special}
+          disabled={!file}
+          isPending={isPending}
+          pendingElement={
+            <span className="flex items-center gap-2">
+              <LoaderCircle className="size-4 animate-spin" />
+              Parsing…
+            </span>
+          }
+          className="px-4 py-2 text-sm font-medium disabled:opacity-50"
         >
-          {res.msg}
-        </p>
-      )}
+          {isOfficial ? "Publish" : "Upload"}
+        </Button>
+      </div>
     </form>
   );
 }
