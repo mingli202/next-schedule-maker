@@ -240,7 +240,7 @@ describe("POST /sections/parse-pdf", () => {
 
   test("rejects malformed backend data without storing", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
 
     backendMock.mockResolvedValueOnce(Response.json({ semester: "Fall" }));
     const res = await upload(alice);
@@ -251,7 +251,7 @@ describe("POST /sections/parse-pdf", () => {
 
   test("rejects pdfs over the size limit without parsing", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
 
     const res = await upload(alice, {
       content: "x".repeat(MAX_PDF_SIZE + 1),
@@ -263,7 +263,7 @@ describe("POST /sections/parse-pdf", () => {
 
   test("rejects new uploads past the per user quota without parsing", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
     await upload(alice);
     await t.run(async (ctx) => {
       const [aliceRow] = await ctx.db.query("users").collect();
@@ -287,7 +287,7 @@ describe("POST /sections/parse-pdf", () => {
 
   test("re-parses pdfs parsed by an older parser version", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
     const hash = await sha256(PDF_A);
     await t.run(async (ctx) => {
       const storageId = await ctx.storage.store(new Blob(["{}"]));
@@ -309,7 +309,7 @@ describe("POST /sections/parse-pdf", () => {
 
   test("deletes its own blob when a concurrent upload of the same pdf won", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
     const hash = await sha256(PDF_A);
     let winnerStorageId: string | undefined;
 
@@ -405,7 +405,7 @@ describe("deleteUserUpload", () => {
 
   test("keeps an upload that only an official upload references", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
     const admin = await seedUser(t, "admin", "admin");
     await upload(alice);
     await upload(admin, { official: JSON.stringify({ comments: [] }) });
@@ -428,7 +428,7 @@ describe("deleteUserUpload", () => {
 
   test("publishing an upload pending deletion cancels the deletion", async () => {
     const t = setup();
-    const alice = await seedUser(t, "alice");
+    const alice = await seedUser(t, "alice", "admin");
     const admin = await seedUser(t, "admin", "admin");
     await upload(alice);
     const [aliceUpload] = await alice.query(api.uploads.queries.getUserUploads);
