@@ -132,6 +132,11 @@ function Button({
     [updateMousePosition],
   );
 
+  // also rendered by the special hover overlay, which covers the button
+  const content = isPending
+    ? (pendingElement ?? <LoaderCircle className="h-6 w-6 animate-spin" />)
+    : children;
+
   return (
     <Tooltip delayDuration={700}>
       <TooltipTrigger asChild>
@@ -173,11 +178,7 @@ function Button({
             setCircleSize(undefined);
           }}
         >
-          {isPending
-            ? (pendingElement ?? (
-                <LoaderCircle className="h-6 w-6 animate-spin" />
-              ))
-            : children}
+          {content}
 
           {variant === "basic" && (
             <motion.div
@@ -210,7 +211,7 @@ function Button({
                     clipPath: "circle(0px at var(--mouse-x) var(--mouse-y))",
                   }}
                 >
-                  {children}
+                  {content}
                 </motion.div>
               )}
             </AnimatePresence>

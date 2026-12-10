@@ -65,7 +65,9 @@ import { cn, formatTimestampFull, parseTimestamp } from "src/lib/utils";
 
 /**
  * Shows the current semester. Admins can click it to manage the data source
- * and upload pdfs; everyone else only sees the label.
+ * and upload pdfs. Other users who still have uploads (from before uploads
+ * were admin only) can switch between them and the official data or delete
+ * them; everyone else only sees the label.
  * */
 export function PdfManagerPopup() {
   const store = useSectionStore();
@@ -73,6 +75,7 @@ export function PdfManagerPopup() {
   const isAdmin =
     useQuery(api.user.queries.getUserRole, isAuthenticated ? {} : "skip") ===
     "admin";
+  const hasUploads = (useUserUploads()?.length ?? 0) > 0;
 
   const label = (
     <>
@@ -81,16 +84,22 @@ export function PdfManagerPopup() {
     </>
   );
 
-  if (!isAdmin) {
+  if (!isAdmin && !hasUploads) {
     return (
       <span className="flex items-center gap-1 px-2 py-1 text-xs">{label}</span>
     );
   }
 
-  return <PdfManagerDialog label={label} />;
+  return <PdfManagerDialog label={label} canUpload={isAdmin} />;
 }
 
-function PdfManagerDialog({ label }: { label: ReactNode }) {
+function PdfManagerDialog({
+  label,
+  canUpload,
+}: {
+  label: ReactNode;
+  canUpload: boolean;
+}) {
   const [open, setOpen] = useState(false);
 
   const current = useSectionsSource();
@@ -171,7 +180,8 @@ function PdfManagerDialog({ label }: { label: ReactNode }) {
                 Data source
               </DialogTitle>
               <DialogDescription>
-                Choose which data the sections come from, or parse a new PDF.
+                Choose which data the sections come from
+                {canUpload && ", or parse a new PDF"}.
               </DialogDescription>
             </div>
           </DialogHeader>
@@ -250,9 +260,12 @@ function PdfManagerDialog({ label }: { label: ReactNode }) {
             </div>
           </section>
 
-          <Separator />
-
-          <UploadPdf onUploaded={setPendingUploadId} />
+          {canUpload && (
+            <>
+              <Separator />
+              <UploadPdf onUploaded={setPendingUploadId} />
+            </>
+          )}
         </DialogContent>
       </Dialog>
       {comparison && (
@@ -444,7 +457,12 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
         <label
           htmlFor="pdf-upload"
           onDragOver={handleDragOver}
-          onDragLeave={() => setIsDragging(false)}
+          onDragLeave={(e) => {
+            // moving onto a child also fires dragleave on the label
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIsDragging(false);
+            }
+          }}
           onDrop={handleDrop}
           className={cn(
             "group flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors",
