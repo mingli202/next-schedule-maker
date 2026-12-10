@@ -2,6 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "convex/_generated/api";
 import { useDeferredValue, useMemo } from "react";
+import { ZodError } from "zod";
 import { useUserUploads } from "src/hooks/useUserUploads";
 import { SectionByIdSchema, type SectionStore } from "src/types";
 import type { Section } from "src/types/generated";
@@ -54,7 +55,8 @@ export function sectionStoreQueryOptions(source: SectionsSource | null) {
     },
     select: toSectionStore,
     staleTime: Infinity,
-    retry: 5,
+    // a schema mismatch won't fix itself on retry
+    retry: (count, error) => !(error instanceof ZodError) && count < 5,
     retryDelay: (count) => {
       // exponential backoff + random jitter
       const base = Math.min(1000 * 2 ** count, 30_000);
@@ -113,8 +115,13 @@ export function useSectionsSource(): SectionsSource | null {
   }, [selection, official, userUploads]);
 }
 
+/**
+ * The key of the source the section store currently shows. Deferred like
+ * useSectionStore so it never runs ahead of the sections while a newly
+ * selected source loads
+ * */
 export function useSectionsSourceKey(): SourceKey {
-  return useSectionsSource()?.key ?? OFFICIAL_SOURCE_KEY;
+  return useDeferredValue(useSectionsSource())?.key ?? OFFICIAL_SOURCE_KEY;
 }
 
 /**

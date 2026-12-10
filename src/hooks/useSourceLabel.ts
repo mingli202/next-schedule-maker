@@ -17,9 +17,13 @@ export function useSourceLabel(saved: string): string {
   }
 
   if (saved.startsWith(UPLOAD_SOURCE_PREFIX)) {
+    // undefined = loading or logged out, so we can't tell if it was deleted
+    if (userUploads === undefined) {
+      return "an uploaded pdf";
+    }
     const id = saved.slice(UPLOAD_SOURCE_PREFIX.length);
     return (
-      userUploads?.find((u) => u.userUploadId === id)?.displayName ??
+      userUploads.find((u) => u.userUploadId === id)?.displayName ??
       "a deleted upload"
     );
   }
