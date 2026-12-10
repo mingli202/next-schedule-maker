@@ -1,8 +1,14 @@
 import { ActionCtx, env, httpAction } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { ParsedPdf } from "../types.generated";
+import { ParsedPdf } from "../../src/types/generated";
 import { OfficialUploadMetaData } from "../types";
 import { corsHeaders } from "../cors";
+import type { AddUploadReferenceResult } from "./mutations";
+
+/** Largest pdf accepted, in bytes */
+export const MAX_PDF_SIZE = 10 * 1024 * 1024;
+/** Room for the multipart framing and the official metadata */
+const MAX_REQUEST_SIZE = MAX_PDF_SIZE + 1024 * 1024;
 
 /**
  * hash the given file
@@ -43,6 +49,11 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
     return json({ error: "User not found" }, 403);
   }
 
+  const contentLength = Number(req.headers.get("content-length"));
+  if (contentLength > MAX_REQUEST_SIZE) {
+    return json({ error: "The pdf is too large" }, 413);
+  }
+
   const formData = await req.formData();
   const file = formData.get("file");
 
@@ -54,6 +65,10 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
     return json({ error: "File is not a pdf" }, 400);
   }
 
+  if (file.size > MAX_PDF_SIZE) {
+    return json({ error: "The pdf is too large" }, 413);
+  }
+
   const official = parseOfficialMetaData(formData.get("official"));
   if (official === "invalid") {
     return json({ error: "Invalid official metadata" }, 400);
@@ -62,53 +77,69 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
     return json({ error: "Only admins can publish official uploads" }, 403);
   }
 
-  const hash = await hashFile(file);
-  let uploadId = await ctx.runQuery(
-    internal.uploads.queries.getUploadIdFromHash,
-    { hash },
+  const reference = {
+    hash: await hashFile(file),
+    displayName: file.name,
+    official,
+  };
+
+  // reuse the already parsed upload of this pdf, if any
+  let { result } = await ctx.runMutation(
+    internal.uploads.mutations.addUploadReference,
+    reference,
   );
 
-  if (!uploadId) {
-    const result = await parsePdf(file);
-    if (!result.ok) {
-      return json({ error: result.error }, result.status);
+  if (result.type === "missing") {
+    const parsed = await parsePdf(file);
+    if (!parsed.ok) {
+      return json({ error: parsed.error }, parsed.status);
     }
 
     const storageId = await ctx.storage.store(
-      toBlob(result.parsed.sectionsById),
+      toBlob(parsed.parsed.sectionsById),
     );
-    const upload = await ctx.runMutation(internal.uploads.mutations.newUpload, {
-      semester: result.parsed.semester,
-      storageId,
-      hash,
-    });
-    uploadId = upload.uploadId;
-
-    // a concurrent upload of the same pdf won the race
-    if (!upload.created) {
-      await ctx.storage.delete(storageId);
+    let createdUpload = false;
+    try {
+      ({ result, createdUpload } = await ctx.runMutation(
+        internal.uploads.mutations.addUploadReference,
+        {
+          ...reference,
+          newUpload: { storageId, semester: parsed.parsed.semester },
+        },
+      ));
+    } finally {
+      // a concurrent upload of the same pdf won the race, or the mutation failed
+      if (!createdUpload) {
+        await ctx.storage.delete(storageId);
+      }
     }
   }
 
-  if (official) {
-    const officialUploadId = await ctx.runMutation(
-      internal.uploads.mutations.newOfficialUpload,
-      { uploadId, displayName: file.name, comments: official.comments },
-    );
-    if (!officialUploadId) {
+  return toResponse(result);
+}
+
+function toResponse(result: AddUploadReferenceResult): Response {
+  switch (result.type) {
+    case "user":
+      return json({ type: "user", userUploadId: result.userUploadId }, 200);
+    case "official":
+      return json(
+        { type: "official", officialUploadId: result.officialUploadId },
+        200,
+      );
+    case "alreadyOfficial":
       return json(
         { error: "This pdf is already the latest official upload" },
         409,
       );
-    }
-    return json({ type: "official", officialUploadId }, 200);
+    case "quotaExceeded":
+      return json(
+        { error: "You have too many uploads, delete some to upload more" },
+        429,
+      );
+    case "missing":
+      throw new Error("upload still missing after parsing");
   }
-
-  const userUploadId = await ctx.runMutation(
-    internal.uploads.mutations.newUserUpload,
-    { uploadId, displayName: file.name },
-  );
-  return json({ type: "user", userUploadId }, 200);
 }
 
 /**
@@ -165,7 +196,15 @@ async function parsePdf(file: File): Promise<ParsePdfResult> {
   }
 
   if (res.ok) {
-    return { ok: true, parsed: (await res.json()) as ParsedPdf };
+    const parsed = ParsedPdf.safeParse(await res.json().catch(() => null));
+    if (!parsed.success) {
+      console.error(
+        "pdf parsing backend returned malformed data",
+        parsed.error,
+      );
+      return failed;
+    }
+    return { ok: true, parsed: parsed.data };
   }
 
   const text = await res.text();

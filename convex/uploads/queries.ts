@@ -1,5 +1,4 @@
-import { v } from "convex/values";
-import { internalQuery, query, QueryCtx } from "../_generated/server";
+import { query, QueryCtx } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { OfficialUploadData, UploadData, UserUploadData } from "../types";
 import { Doc, Id } from "../_generated/dataModel";
@@ -49,20 +48,6 @@ export const getPreviousOfficialUploadData = query({
       .order("desc")
       .take(2);
     return previous ? toOfficialUploadData(ctx, previous) : null;
-  },
-});
-
-/**
- * the id of the upload with the given file hash, null if there is none
- */
-export const getUploadIdFromHash = internalQuery({
-  args: { hash: v.string() },
-  handler: async (ctx, args): Promise<Id<"uploads"> | null> => {
-    const upload = await ctx.db
-      .query("uploads")
-      .withIndex("by_hash", (q) => q.eq("hash", args.hash))
-      .first();
-    return upload?._id ?? null;
   },
 });
 

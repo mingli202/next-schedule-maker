@@ -2,99 +2,128 @@ import { v } from "convex/values";
 import { internalMutation, mutation, MutationCtx } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { internal } from "../_generated/api";
-import { Id } from "../_generated/dataModel";
+import { Doc, Id } from "../_generated/dataModel";
 import { DAY } from "../util";
 
 /**
- * makes a new upload, or returns the existing upload with the same hash
- * (a concurrent request may have inserted it after the action checked)
- * */
-export const newUpload = internalMutation({
+ * Bump whenever the pdf parsing backend changes, so pdfs uploaded before the
+ * change get parsed again instead of reusing their old sections
+ */
+export const PARSER_VERSION = 1;
+
+/**
+ * The most uploads a regular user can keep at once
+ */
+export const MAX_UPLOADS_PER_USER = 20;
+
+export type AddUploadReferenceResult =
+  | { type: "user"; userUploadId: Id<"userUploads"> }
+  | { type: "official"; officialUploadId: Id<"officialUploads"> }
+  /** this pdf is already the latest official upload */
+  | { type: "alreadyOfficial" }
+  /** the user has too many uploads */
+  | { type: "quotaExceeded" }
+  /** no upload with this hash, call again with `newUpload` after parsing */
+  | { type: "missing" };
+
+/**
+ * Finds (or creates from `newUpload`) the upload with the given hash and adds
+ * a user or official reference to it, all in one transaction so the upload
+ * can't be deleted in between.
+ *
+ * `createdUpload` is false when `newUpload` was given but not used (the pdf
+ * was already uploaded, possibly by a concurrent request): the caller must
+ * delete its storage.
+ */
+export const addUploadReference = internalMutation({
   args: {
-    semester: v.string(),
-    storageId: v.id("_storage"),
     hash: v.string(),
+    displayName: v.string(),
+    official: v.optional(v.object({ comments: v.array(v.string()) })),
+    newUpload: v.optional(
+      v.object({ storageId: v.id("_storage"), semester: v.string() }),
+    ),
   },
   handler: async (
     ctx,
     args,
-  ): Promise<{ uploadId: Id<"uploads">; created: boolean }> => {
-    const existing = await ctx.db
+  ): Promise<{ result: AddUploadReferenceResult; createdUpload: boolean }> => {
+    const done = (result: AddUploadReferenceResult, createdUpload = false) => ({
+      result,
+      createdUpload,
+    });
+
+    let upload = await ctx.db
       .query("uploads")
-      .withIndex("by_hash", (q) => q.eq("hash", args.hash))
+      .withIndex("by_hash_parserVersion", (q) =>
+        q.eq("hash", args.hash).eq("parserVersion", PARSER_VERSION),
+      )
       .first();
 
-    if (existing) {
-      return { uploadId: existing._id, created: false };
+    let userId: Id<"users"> | undefined;
+    if (args.official) {
+      const latest = await ctx.db
+        .query("officialUploads")
+        .order("desc")
+        .first();
+      if (upload && latest?.uploadId === upload._id) {
+        return done({ type: "alreadyOfficial" });
+      }
+    } else {
+      const { user } = await getUserIdFromFirebaseId(ctx);
+      if (!user) {
+        throw new Error("user not found");
+      }
+      userId = user._id;
+
+      const userUploads = await ctx.db
+        .query("userUploads")
+        .withIndex("by_userId", (q) => q.eq("userId", user._id))
+        .collect();
+
+      const existing = upload
+        ? userUploads.find((u) => u.uploadId === upload?._id)
+        : undefined;
+      if (existing) {
+        return done({ type: "user", userUploadId: existing._id });
+      }
+      if (userUploads.length >= MAX_UPLOADS_PER_USER) {
+        return done({ type: "quotaExceeded" });
+      }
     }
 
-    const uploadId = await ctx.db.insert("uploads", {
-      storageId: args.storageId,
-      hash: args.hash,
-      semester: args.semester,
-    });
-
-    return { uploadId, created: true };
-  },
-});
-
-/**
- * make a new user upload, returning the existing one if the user already has
- * this upload
- * */
-export const newUserUpload = internalMutation({
-  args: {
-    uploadId: v.id("uploads"),
-    displayName: v.string(),
-  },
-  handler: async (ctx, args): Promise<Id<"userUploads">> => {
-    const { user } = await getUserIdFromFirebaseId(ctx);
-    if (!user) {
-      throw new Error("user not found");
+    let createdUpload = false;
+    if (!upload) {
+      if (!args.newUpload) {
+        return done({ type: "missing" });
+      }
+      const uploadId = await ctx.db.insert("uploads", {
+        storageId: args.newUpload.storageId,
+        hash: args.hash,
+        parserVersion: PARSER_VERSION,
+        semester: args.newUpload.semester,
+      });
+      upload = (await ctx.db.get("uploads", uploadId))!;
+      createdUpload = true;
     }
 
-    await claimUpload(ctx, args.uploadId);
+    await claimUpload(ctx, upload);
 
-    const existing = await ctx.db
-      .query("userUploads")
-      .withIndex("by_userId", (q) => q.eq("userId", user._id))
-      .filter((q) => q.eq(q.field("uploadId"), args.uploadId))
-      .first();
-
-    if (existing) {
-      return existing._id;
+    if (args.official) {
+      const officialUploadId = await ctx.db.insert("officialUploads", {
+        uploadId: upload._id,
+        comments: args.official.comments,
+        displayName: args.displayName,
+      });
+      return done({ type: "official", officialUploadId }, createdUpload);
     }
 
-    return ctx.db.insert("userUploads", {
-      userId: user._id,
-      uploadId: args.uploadId,
+    const userUploadId = await ctx.db.insert("userUploads", {
+      userId: userId!,
+      uploadId: upload._id,
       displayName: args.displayName,
     });
-  },
-});
-
-/**
- * a new official upload, null if the upload is already the latest official one
- */
-export const newOfficialUpload = internalMutation({
-  args: {
-    uploadId: v.id("uploads"),
-    comments: v.array(v.string()),
-    displayName: v.string(),
-  },
-  handler: async (ctx, args): Promise<Id<"officialUploads"> | null> => {
-    const latest = await ctx.db.query("officialUploads").order("desc").first();
-    if (latest?.uploadId === args.uploadId) {
-      return null;
-    }
-
-    await claimUpload(ctx, args.uploadId);
-
-    return ctx.db.insert("officialUploads", {
-      uploadId: args.uploadId,
-      comments: args.comments,
-      displayName: args.displayName,
-    });
+    return done({ type: "user", userUploadId }, createdUpload);
   },
 });
 
@@ -102,15 +131,10 @@ export const newOfficialUpload = internalMutation({
  * Cancels the pending deletion of the given upload, since a new reference to
  * it is about to be created
  */
-async function claimUpload(ctx: MutationCtx, uploadId: Id<"uploads">) {
-  const upload = await ctx.db.get("uploads", uploadId);
-  if (!upload) {
-    throw new Error("upload not found");
-  }
-
+async function claimUpload(ctx: MutationCtx, upload: Doc<"uploads">) {
   if (upload.deleteScheduleId) {
     await ctx.scheduler.cancel(upload.deleteScheduleId);
-    await ctx.db.patch("uploads", uploadId, { deleteScheduleId: undefined });
+    await ctx.db.patch("uploads", upload._id, { deleteScheduleId: undefined });
   }
 }
 

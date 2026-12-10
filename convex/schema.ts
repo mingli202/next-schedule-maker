@@ -50,9 +50,11 @@ const schema = defineSchema({
   uploads: defineTable({
     semester: v.string(),
     hash: v.string(),
+    /** missing on uploads parsed before parser versioning */
+    parserVersion: v.optional(v.number()),
     storageId: v.id("_storage"),
     deleteScheduleId: v.optional(v.id("_scheduled_functions")),
-  }).index("by_hash", ["hash"]),
+  }).index("by_hash_parserVersion", ["hash", "parserVersion"]),
 
   ratings: defineTable(Rating).index("by_prof", ["prof"]),
 

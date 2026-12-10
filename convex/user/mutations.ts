@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { Id } from "../_generated/dataModel";
-import { mutation } from "../_generated/server";
+import { internalMutation, mutation } from "../_generated/server";
 import { CollectionPolicy } from "../types";
 import { getUserIdFromFirebaseId } from "./helpers";
 import { withoutUndefined } from "../util";
@@ -43,5 +43,26 @@ export const deleteUser = mutation({
     await deleteAllSchedules(ctx, userId);
 
     await ctx.db.delete(user._id);
+  },
+});
+
+/**
+ * Sets the role of a user. Internal only, run it from the CLI:
+ * `bunx convex run user/mutations:setUserRole '{"firebaseId": "...", "role": "admin"}'`
+ */
+export const setUserRole = internalMutation({
+  args: {
+    firebaseId: v.string(),
+    role: v.optional(v.union(v.literal("admin"))),
+  },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_firebaseId", (q) => q.eq("firebaseId", args.firebaseId))
+      .unique();
+    if (!user) {
+      throw new Error("user not found");
+    }
+    await ctx.db.patch("users", user._id, { role: args.role });
   },
 });
