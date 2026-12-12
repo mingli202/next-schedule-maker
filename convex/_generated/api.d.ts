@@ -11,6 +11,8 @@
 import type * as cors from "../cors.js";
 import type * as feedback_mutations from "../feedback/mutations.js";
 import type * as http from "../http.js";
+import type * as ratings_helpers from "../ratings/helpers.js";
+import type * as ratings_queries from "../ratings/queries.js";
 import type * as schedules_helpers from "../schedules/helpers.js";
 import type * as schedules_mutations from "../schedules/mutations.js";
 import type * as schedules_queries from "../schedules/queries.js";
@@ -33,6 +35,8 @@ declare const fullApi: ApiFromModules<{
   cors: typeof cors;
   "feedback/mutations": typeof feedback_mutations;
   http: typeof http;
+  "ratings/helpers": typeof ratings_helpers;
+  "ratings/queries": typeof ratings_queries;
   "schedules/helpers": typeof schedules_helpers;
   "schedules/mutations": typeof schedules_mutations;
   "schedules/queries": typeof schedules_queries;
