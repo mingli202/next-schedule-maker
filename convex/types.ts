@@ -17,12 +17,15 @@ export const SavedSchedule = z.object({
   creationTime: z.number(),
   name: z.string(),
   source: z.string(),
+  /** missing on schedules saved before schedules stored their semester */
+  semester: z.string().optional(),
   sections: z.array(SavedSection),
 });
 
 export const SavedScheduleInput = v.object({
   name: v.string(),
   source: v.string(),
+  semester: v.string(),
   sections: v.array(
     v.object({
       sectionId: v.string(),

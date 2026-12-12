@@ -4,6 +4,7 @@ import { getUserIdFromFirebaseId } from "../user/helpers";
 import { internal } from "../_generated/api";
 import { Doc, Id } from "../_generated/dataModel";
 import { DAY, MINUTE } from "../util";
+import { OLD_SCHEDULES_TTL } from "../schedules/mutations";
 
 /**
  * Bump whenever the pdf parsing backend changes, so pdfs uploaded before the
@@ -81,14 +82,18 @@ export const addUploadReference = internalMutation({
       .first();
 
     let userId: Id<"users"> | undefined;
+    let latestOfficial: Doc<"officialUploads"> | null = null;
     if (args.official) {
-      const latest = await ctx.db
+      latestOfficial = await ctx.db
         .query("officialUploads")
         .order("desc")
         .first();
-      if (upload && latest?.uploadId === upload._id) {
+      if (upload && latestOfficial?.uploadId === upload._id) {
         return (await refreshed(upload))
-          ? done({ type: "official", officialUploadId: latest._id }, true)
+          ? done(
+              { type: "official", officialUploadId: latestOfficial._id },
+              true,
+            )
           : done({ type: "alreadyOfficial" });
       }
     } else {
@@ -142,6 +147,11 @@ export const addUploadReference = internalMutation({
         comments: args.official.comments,
         displayName: args.displayName,
       });
+      await scheduleOldSchedulesDeletionIfNewSemester(
+        ctx,
+        latestOfficial,
+        upload,
+      );
       return done({ type: "official", officialUploadId }, usedNewUpload);
     }
 
@@ -153,6 +163,30 @@ export const addUploadReference = internalMutation({
     return done({ type: "user", userUploadId }, usedNewUpload);
   },
 });
+
+/**
+ * Schedules the deletion of the schedules of older semesters when the new
+ * official upload starts a new semester
+ */
+async function scheduleOldSchedulesDeletionIfNewSemester(
+  ctx: MutationCtx,
+  previousOfficial: Doc<"officialUploads"> | null,
+  newOfficialUpload: Doc<"uploads">,
+) {
+  const previousUpload =
+    previousOfficial &&
+    (await ctx.db.get("uploads", previousOfficial.uploadId));
+  if (previousUpload?.semester === newOfficialUpload.semester) {
+    return;
+  }
+  // which schedules are old is decided when it runs, so reverting a mistaken
+  // upload within the delay spares the schedules of the reverted semester
+  await ctx.scheduler.runAfter(
+    OLD_SCHEDULES_TTL,
+    internal.schedules.mutations.deleteOldSchedules,
+    {},
+  );
+}
 
 /**
  * Points the upload at the given sections, deleting its previous ones after

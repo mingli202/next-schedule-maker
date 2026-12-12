@@ -2,9 +2,14 @@ import { useConvexAuth } from "@convex-dev/react-query";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
+import { semesterOfSchedule } from "convex/schedules/semester";
 import type { SavedSchedule, SavedScheduleInput } from "convex/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useIndexedDb } from "src/hooks";
+import {
+  useCurrentOfficialSemester,
+  useSectionsSemester,
+} from "src/lib/store/section";
 import { IndexedDbKey } from "src/lib/storageKeys";
 import { generateId } from "src/lib/utils";
 import type { IndexedDbRecordWithoutKey } from "src/types/indexedDb";
@@ -24,6 +29,7 @@ function toSavedSchedule(
     creationTime: Date.now(),
     name,
     source,
+    semester: schedule.semester,
     sections: schedule.sections,
   };
 }
@@ -85,10 +91,13 @@ function pruneResolvedPendingSchedules(
 
 /**
  * Loads saved schedules from Convex when authenticated, otherwise uses IndexedDB.
+ * Only the schedules for the semester of the current sections are returned.
  * @returns the schedules, a setter and deleter
  * */
 export function useSavedSchedule() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const semester = useSectionsSemester();
+  const currentOfficialSemester = useCurrentOfficialSemester();
 
   const [pendingSchedules, setPendingSchedules] = useState<SavedSchedule[]>([]);
   const [clientToServerIdMap, setClientToServerIdMap] = useState<ScheduleIdMap>(
@@ -188,6 +197,7 @@ export function useSavedSchedule() {
         void createSchedule({
           name,
           source,
+          semester: schedule.semester,
           sections: schedule.sections,
         })
           .then((createdScheduleId) => {
@@ -354,14 +364,17 @@ export function useSavedSchedule() {
   }, [isAuthenticated, schedulesQuery, clientToServerIdMap]);
 
   const schedules = useMemo(() => {
-    if (!isAuthenticated) {
-      return localSchedules;
-    }
+    const allSchedules = isAuthenticated
+      ? mergeAuthenticatedSchedules(
+          schedulesQuery,
+          pendingSchedules,
+          clientToServerIdMap,
+        )
+      : localSchedules;
 
-    return mergeAuthenticatedSchedules(
-      schedulesQuery,
-      pendingSchedules,
-      clientToServerIdMap,
+    return allSchedules.filter(
+      (schedule) =>
+        semesterOfSchedule(schedule, currentOfficialSemester) === semester,
     );
   }, [
     isAuthenticated,
@@ -369,6 +382,8 @@ export function useSavedSchedule() {
     schedulesQuery,
     clientToServerIdMap,
     pendingSchedules,
+    currentOfficialSemester,
+    semester,
   ]);
 
   const isInitialLoading =
