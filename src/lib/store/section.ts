@@ -36,7 +36,7 @@ const EMPTY_SECTION_STORE: RawSectionStore = {
  * */
 export function sectionStoreQueryOptions(source: SectionsSource | null) {
   return queryOptions({
-    queryKey: [SECTION_STORE_KEY, source?.id ?? "none"],
+    queryKey: [SECTION_STORE_KEY, source?.id ?? "none", source?.storageUrl],
     queryFn: async ({ signal }): Promise<RawSectionStore> => {
       if (!source) {
         return EMPTY_SECTION_STORE;
