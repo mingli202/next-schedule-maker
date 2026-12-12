@@ -187,12 +187,13 @@ export function SectionsDiffPopup({
                 </div>
                 {subtitle && <p className="truncate">{subtitle}</p>}
               </div>
+
               {comments && comments.length > 0 && (
-                <div className="flex shrink-0 flex-col gap-2">
+                <ul className="flex shrink-0 list-inside list-disc flex-col gap-2">
                   {comments.map((comment, i) => (
-                    <p key={`${comment}-${i.toString()}`}>{comment}</p>
+                    <li key={`${comment}-${i.toString()}`}>{comment}</li>
                   ))}
-                </div>
+                </ul>
               )}
 
               {body}
