@@ -84,7 +84,7 @@ export function FeedbackDialog() {
             <DialogDescription className="text-left">
               Tell me what feature you would like to see and what should be
               improved. Your feedback is anonymized unless you provide a contact
-              info. So don't hold back, I won't come after you.
+              info.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
