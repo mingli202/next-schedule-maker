@@ -1,7 +1,9 @@
 import { v } from "convex/values";
+import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { internalQuery } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { Rating } from "../types.generated";
+import { uniqueProfs } from "./helpers";
 
 // prof names aren't ASCII (accents), so they can't be keys of convex objects:
 // these return arrays instead of records keyed by prof
@@ -12,10 +14,8 @@ import type { Rating } from "../types.generated";
 export const getRatingsOfProfs = internalQuery({
   args: { profs: v.array(v.string()) },
   handler: async (ctx, { profs }): Promise<Rating[]> => {
-    const unique = [...new Set(profs)].filter((prof) => prof !== "");
-
     const docs = await Promise.all(
-      unique.map((prof) =>
+      uniqueProfs(profs).map((prof) =>
         ctx.db
           .query("ratings")
           .withIndex("by_prof", (q) => q.eq("prof", prof))
@@ -28,12 +28,19 @@ export const getRatingsOfProfs = internalQuery({
 });
 
 /**
- * The known pid (or null when not found) of every rated prof
+ * A page of the known pid (or null when not found) of every rated prof
  */
-export const getKnownPids = internalQuery({
-  handler: async (ctx): Promise<{ prof: string; pId: string | null }[]> => {
-    const ratings = await ctx.db.query("ratings").collect();
-    return ratings.map(({ prof, pId }) => ({ prof, pId }));
+export const getKnownPidsPage = internalQuery({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (
+    ctx,
+    { paginationOpts },
+  ): Promise<PaginationResult<{ prof: string; pId: string | null }>> => {
+    const result = await ctx.db.query("ratings").paginate(paginationOpts);
+    return {
+      ...result,
+      page: result.page.map(({ prof, pId }) => ({ prof, pId })),
+    };
   },
 });
 

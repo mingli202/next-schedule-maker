@@ -544,8 +544,9 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
         <div className="flex flex-col gap-1">
           <p className="text-sm leading-none font-medium">Update ratings</p>
           <p className="text-muted-foreground text-xs">
-            Scrapes the ratings of every known and new teacher before saving.
-            Can take a few minutes
+            Scrapes the ratings of the teachers in this pdf before saving, even
+            if it was already uploaded, then of every other known teacher in the
+            background. Can take a few minutes
           </p>
         </div>
       </label>

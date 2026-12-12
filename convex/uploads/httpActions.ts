@@ -1,11 +1,11 @@
 import { ActionCtx, env, httpAction } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { z } from "zod";
-import { ParsedPdf, Rating } from "../../src/types/generated";
+import { ParsedPdf } from "../../src/types/generated";
 import { OfficialUploadMetaData } from "../types";
 import { corsHeaders } from "../cors";
 import type { AddUploadReferenceResult } from "./mutations";
 import { profsOf, withRatings } from "../ratings/helpers";
+import { scrapeIntoTable } from "../ratings/scrape";
 
 /** Largest pdf accepted, in bytes */
 export const MAX_PDF_SIZE = 10 * 1024 * 1024;
@@ -90,47 +90,66 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
     official,
   };
 
-  // reuse the already parsed upload of this pdf, if any
-  let { result } = await ctx.runMutation(
-    internal.uploads.mutations.addUploadReference,
-    reference,
-  );
-
-  if (result.type === "missing") {
-    const parsed = await parsePdf(file);
-    if (!parsed.ok) {
-      return json({ error: parsed.error }, parsed.status);
+  if (!updateRatings) {
+    // reuse the already parsed upload of this pdf, if any
+    const { result } = await ctx.runMutation(
+      internal.uploads.mutations.addUploadReference,
+      reference,
+    );
+    if (result.type !== "missing") {
+      return toResponse(result);
     }
+  }
 
-    const { sectionsById } = parsed.parsed;
-    const profs = profsOf(sectionsById);
+  // parse even when this pdf is already stored if its ratings must be updated:
+  // its stored sections are rebuilt with the fresh ratings
+  const parsed = await parsePdf(file);
+  if (!parsed.ok) {
+    return json({ error: parsed.error }, parsed.status);
+  }
 
-    if (updateRatings && !(await updateAllRatings(ctx, profs))) {
+  const { sectionsById } = parsed.parsed;
+  const profs = profsOf(sectionsById);
+
+  let ratings = await ctx.runQuery(internal.ratings.queries.getRatingsOfProfs, {
+    profs,
+  });
+
+  if (updateRatings) {
+    // only this pdf's profs hold up the upload, the other known profs are
+    // refreshed in the background
+    if (!(await scrapeIntoTable(ctx, profs, ratings))) {
       return json({ error: "Failed to update the ratings" }, 502);
     }
-
-    const ratings = await ctx.runQuery(
-      internal.ratings.queries.getRatingsOfProfs,
-      { profs },
+    await ctx.scheduler.runAfter(
+      0,
+      internal.ratings.actions.refreshKnownRatings,
+      { skip: profs, cursor: null },
     );
+    ratings = await ctx.runQuery(internal.ratings.queries.getRatingsOfProfs, {
+      profs,
+    });
+  }
 
-    const storageId = await ctx.storage.store(
-      toBlob(withRatings(sectionsById, ratings)),
-    );
-    let createdUpload = false;
-    try {
-      ({ result, createdUpload } = await ctx.runMutation(
-        internal.uploads.mutations.addUploadReference,
-        {
-          ...reference,
-          newUpload: { storageId, semester: parsed.parsed.semester },
-        },
-      ));
-    } finally {
-      // a concurrent upload of the same pdf won the race, or the mutation failed
-      if (!createdUpload) {
-        await ctx.storage.delete(storageId);
-      }
+  const storageId = await ctx.storage.store(
+    toBlob(withRatings(sectionsById, ratings)),
+  );
+  let result: AddUploadReferenceResult;
+  let usedNewUpload = false;
+  try {
+    ({ result, usedNewUpload } = await ctx.runMutation(
+      internal.uploads.mutations.addUploadReference,
+      {
+        ...reference,
+        newUpload: { storageId, semester: parsed.parsed.semester },
+        refresh: updateRatings,
+      },
+    ));
+  } finally {
+    // the pdf was already stored (possibly by a concurrent upload that won the
+    // race) and not refreshed, or the mutation failed
+    if (!usedNewUpload) {
+      await ctx.storage.delete(storageId);
     }
   }
 
@@ -236,94 +255,6 @@ async function parsePdf(file: File): Promise<ParsePdfResult> {
 
   console.error(`pdf parsing failed (${res.status}): ${text}`);
   return failed;
-}
-
-/**
- * Profs scraped per request to the backend. The backend is a vercel function
- * with a 30s max duration, and a prof takes up to two ratemyprofessors
- * requests, so keep each batch well under that.
- */
-export const RATINGS_BATCH_SIZE = 40;
-
-/**
- * Scrapes the ratings of every known prof and of the new `profs` into the
- * ratings table, one batch at a time. Batches scraped before a failure stay
- * saved.
- * @returns false when a batch failed
- */
-async function updateAllRatings(
-  ctx: ActionCtx,
-  profs: string[],
-): Promise<boolean> {
-  const known = await ctx.runQuery(internal.ratings.queries.getKnownPids);
-  const pidOf = new Map(known.map(({ prof, pId }) => [prof, pId]));
-
-  const all = [...new Set([...pidOf.keys(), ...profs])].filter(
-    (prof) => prof.trim() !== "",
-  );
-
-  for (let i = 0; i < all.length; i += RATINGS_BATCH_SIZE) {
-    const batch = all.slice(i, i + RATINGS_BATCH_SIZE);
-    const body = {
-      // a plain object is fine here, only convex values need ASCII keys
-      pids: Object.fromEntries(
-        batch.filter((p) => pidOf.has(p)).map((p) => [p, pidOf.get(p)]),
-      ),
-      profs: batch.filter((p) => !pidOf.has(p)),
-    };
-
-    const ratings = (await scrapeRatings(body)) ?? (await scrapeRatings(body)); // retry once
-    if (!ratings) {
-      return false;
-    }
-    await ctx.runMutation(internal.ratings.mutations.upsertRatings, {
-      ratings,
-    });
-  }
-
-  return true;
-}
-
-/**
- * scrapes the ratings of the known `pids` and of the new `profs` with the
- * fastapi backend
- * @returns undefined when scraping failed
- */
-async function scrapeRatings(body: {
-  pids: Record<string, string | null | undefined>;
-  profs: string[];
-}): Promise<Rating[] | undefined> {
-  let res: Response;
-  try {
-    res = await fetch(`${env.BACKEND_URL}/ratings/scrape`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Scrape-Secret": env.RATINGS_SCRAPE_SECRET,
-      },
-      body: JSON.stringify(body),
-    });
-  } catch (e) {
-    console.error("ratings scraping backend unreachable", e);
-    return undefined;
-  }
-
-  if (!res.ok) {
-    console.error(
-      `ratings scraping failed (${res.status}): ${await res.text()}`,
-    );
-    return undefined;
-  }
-
-  const parsed = z.array(Rating).safeParse(await res.json().catch(() => null));
-  if (!parsed.success) {
-    console.error(
-      "ratings scraping backend returned malformed data",
-      parsed.error,
-    );
-    return undefined;
-  }
-  return parsed.data;
 }
 
 /**

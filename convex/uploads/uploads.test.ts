@@ -13,7 +13,8 @@ import { api } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import type { ParsedPdf, Rating, Section } from "../types.generated";
-import { MAX_PDF_SIZE, RATINGS_BATCH_SIZE } from "./httpActions";
+import { MAX_PDF_SIZE } from "./httpActions";
+import { RATINGS_BATCH_SIZE, type ScrapeRequest } from "../ratings/scrape";
 import { MAX_UPLOADS_PER_USER, PARSER_VERSION } from "./mutations";
 
 const SECTION: Section = {
@@ -215,7 +216,7 @@ describe("POST /sections/parse-pdf", () => {
     expect(backendMock).toHaveBeenCalledTimes(1);
   });
 
-  test("scrapes known and new profs into the ratings table when asked", async () => {
+  test("scrapes the pdf's profs before storing and the other known profs in the background", async () => {
     const t = setup();
     const alice = await seedUser(t, "alice", "admin");
     await t.run(async (ctx) => {
@@ -227,43 +228,63 @@ describe("POST /sections/parse-pdf", () => {
       );
     });
 
-    const fresh = [
-      rating("Bérubé, Amélie", { pId: "1", score: 50 }),
-      rating("Old, Prof", { pId: "2" }),
-      rating("New, Nick", { pId: "3" }),
-    ];
-    let scrapeRequest: Request | undefined;
+    const fresh = new Map(
+      [
+        rating("Bérubé, Amélie", { pId: "1", score: 50 }),
+        rating("Old, Prof", { pId: "2", score: 70 }),
+        rating("Gone, Glen", { pId: null, status: "foundn't" }),
+        rating("New, Nick", { pId: "3" }),
+      ].map((r) => [r.prof, r]),
+    );
+    const scrapeRequests: Request[] = [];
     backendMock.mockImplementation(async (input, init) => {
       const req = new Request(input, init);
-      if (req.url.endsWith("/ratings/scrape")) {
-        scrapeRequest = req;
-        return Response.json(fresh);
+      if (!req.url.endsWith("/ratings/scrape")) {
+        return Response.json(
+          parsedWith(
+            withProf("1", "Bérubé, Amélie"),
+            withProf("2", "New, Nick"),
+            // the same prof twice and a blank prof are scraped once and never
+            withProf("3", "New, Nick"),
+            withProf("4", " "),
+          ),
+        );
       }
+      scrapeRequests.push(req);
+      const body: ScrapeRequest = await req.clone().json();
       return Response.json(
-        parsedWith(withProf("1", "Bérubé, Amélie"), withProf("2", "New, Nick")),
+        [...Object.keys(body.pids), ...body.profs].map((p) => fresh.get(p)),
       );
     });
 
     expect((await upload(alice, { updateRatings: true })).status).toBe(200);
 
-    expect(scrapeRequest?.url).toBe("http://backend.test/ratings/scrape");
-    expect(scrapeRequest?.headers.get("X-Scrape-Secret")).toBe("secret");
+    expect(scrapeRequests).toHaveLength(1);
+    expect(scrapeRequests[0].url).toBe("http://backend.test/ratings/scrape");
+    expect(scrapeRequests[0].headers.get("X-Scrape-Secret")).toBe("secret");
     // known profs are scraped with their pid, only unknown ones as new
-    expect(await scrapeRequest?.json()).toStrictEqual({
-      pids: { "Bérubé, Amélie": "1", "Old, Prof": "2", "Gone, Glen": null },
+    expect(await scrapeRequests[0].json()).toStrictEqual({
+      pids: { "Bérubé, Amélie": "1" },
       profs: ["New, Nick"],
     });
 
-    // scraped ratings replace or add to the table, the others are kept
-    expect(await ratingsTable(t)).toStrictEqual(
-      [...fresh, rating("Gone, Glen", { pId: null, status: "foundn't" })].sort(
-        (a, b) => a.prof.localeCompare(b.prof),
-      ),
-    );
-
     const stored = await storedSections(t);
-    expect(stored["1"].leclabs[0].rating).toStrictEqual(fresh[0]);
-    expect(stored["2"].leclabs[0].rating).toStrictEqual(fresh[2]);
+    expect(stored["1"].leclabs[0].rating).toStrictEqual(
+      fresh.get("Bérubé, Amélie"),
+    );
+    expect(stored["2"].leclabs[0].rating).toStrictEqual(fresh.get("New, Nick"));
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    // the other known profs are refreshed without the ones just scraped
+    expect(scrapeRequests).toHaveLength(2);
+    expect(await scrapeRequests[1].json()).toStrictEqual({
+      pids: { "Old, Prof": "2", "Gone, Glen": null },
+      profs: [],
+    });
+    expect(await ratingsTable(t)).toStrictEqual(
+      [...fresh.values()].sort((a, b) => a.prof.localeCompare(b.prof)),
+    );
   });
 
   test("fails the upload without storing when scraping the ratings fails", async () => {
@@ -274,7 +295,7 @@ describe("POST /sections/parse-pdf", () => {
 
     backendMock.mockImplementation(async (input) =>
       String(input).endsWith("/ratings/scrape")
-        ? new Response("blocked", { status: 503 })
+        ? new Response("timed out", { status: 504 })
         : Response.json(PARSED),
     );
 
@@ -288,6 +309,158 @@ describe("POST /sections/parse-pdf", () => {
     expect(await ratingsTable(t)).toStrictEqual([existing]);
     // parse, then the scrape and its retry
     expect(backendMock).toHaveBeenCalledTimes(3);
+    // nothing is refreshed in the background
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(backendMock).toHaveBeenCalledTimes(3);
+  });
+
+  test.each([401, 422, 503])(
+    "doesn't retry scraping failures that would repeat (%i)",
+    async (status) => {
+      const t = setup();
+      const alice = await seedUser(t, "alice", "admin");
+
+      backendMock.mockImplementation(async (input) =>
+        String(input).endsWith("/ratings/scrape")
+          ? new Response("nope", { status })
+          : Response.json(PARSED),
+      );
+
+      expect((await upload(alice, { updateRatings: true })).status).toBe(502);
+      // parse, then a single scrape
+      expect(backendMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test("refreshes the stored sections of an already uploaded pdf when asked", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice", "admin");
+    const first = await upload(alice);
+    const { userUploadId } = await first.json();
+    expect((await storedSections(t))["1"].leclabs[0].rating).toBeNull();
+
+    const fresh = rating("Smith, Alice");
+    backendMock.mockImplementation(async (input) =>
+      Response.json(
+        String(input).endsWith("/ratings/scrape") ? [fresh] : PARSED,
+      ),
+    );
+
+    const res = await upload(alice, { updateRatings: true });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toStrictEqual({ type: "user", userUploadId });
+    expect((await storedSections(t))["1"].leclabs[0].rating).toStrictEqual(
+      fresh,
+    );
+    // the replaced sections are kept a while for clients downloading them
+    expect(await counts(t)).toMatchObject({ uploads: 1, storage: 2 });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await counts(t)).toMatchObject({ uploads: 1, storage: 1 });
+    expect(await alice.query(api.uploads.queries.getUserUploads)).toHaveLength(
+      1,
+    );
+  });
+
+  test("refreshes the latest official upload instead of rejecting it when asked", async () => {
+    const t = setup();
+    const admin = await seedUser(t, "admin", "admin");
+    const official = JSON.stringify({ comments: ["hi"] });
+    const { officialUploadId } = await (
+      await upload(admin, { official })
+    ).json();
+
+    const fresh = rating("Smith, Alice");
+    backendMock.mockImplementation(async (input) =>
+      Response.json(
+        String(input).endsWith("/ratings/scrape") ? [fresh] : PARSED,
+      ),
+    );
+
+    const res = await upload(admin, { official, updateRatings: true });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toStrictEqual({
+      type: "official",
+      officialUploadId,
+    });
+    expect(await counts(t)).toMatchObject({ uploads: 1, officialUploads: 1 });
+    expect((await storedSections(t))["1"].leclabs[0].rating).toStrictEqual(
+      fresh,
+    );
+  });
+
+  test("keeps refreshing the known profs in the background past a failing batch", async () => {
+    const t = setup();
+    const admin = await seedUser(t, "admin", "admin");
+    const known = Array.from(
+      { length: RATINGS_BATCH_SIZE * 2 },
+      (_, i) => `Known, ${String(i).padStart(3, "0")}`,
+    );
+    await t.run(async (ctx) => {
+      for (const prof of known) {
+        await ctx.db.insert("ratings", rating(prof, { score: 1 }));
+      }
+    });
+
+    const batches: string[][] = [];
+    backendMock.mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/ratings/scrape")) {
+        return Response.json(PARSED);
+      }
+      const body: ScrapeRequest = JSON.parse(String(init?.body));
+      const profs = [...Object.keys(body.pids), ...body.profs];
+      batches.push(profs);
+      // the first background batch times out, twice
+      if (profs[0] === known[0]) {
+        return new Response("timed out", { status: 504 });
+      }
+      return Response.json(profs.map((p) => rating(p, { score: 99 })));
+    });
+
+    expect((await upload(admin, { updateRatings: true })).status).toBe(200);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    // the pdf's prof, the failed batch and its retry, then the next batch
+    expect(batches.map((b) => b.length)).toStrictEqual([
+      1,
+      RATINGS_BATCH_SIZE,
+      RATINGS_BATCH_SIZE,
+      RATINGS_BATCH_SIZE,
+    ]);
+    const scores = new Map(
+      (await ratingsTable(t)).map((r) => [r.prof, r.score]),
+    );
+    expect(scores.get(known[0])).toBe(1);
+    expect(scores.get(known[RATINGS_BATCH_SIZE])).toBe(99);
+  });
+
+  test("stops the background refresh on failures that would repeat", async () => {
+    const t = setup();
+    const admin = await seedUser(t, "admin", "admin");
+    await t.run(async (ctx) => {
+      for (let i = 0; i < RATINGS_BATCH_SIZE * 2; i++) {
+        await ctx.db.insert("ratings", rating(`Known, ${i}`));
+      }
+    });
+
+    let scrapes = 0;
+    backendMock.mockImplementation(async (input) => {
+      if (!String(input).endsWith("/ratings/scrape")) {
+        return Response.json(PARSED);
+      }
+      scrapes++;
+      // the pdf's prof is scraped, then the secret gets rotated
+      return scrapes === 1
+        ? Response.json([rating("Smith, Alice")])
+        : new Response("Invalid scrape secret", { status: 401 });
+    });
+
+    expect((await upload(admin, { updateRatings: true })).status).toBe(200);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    // the first background batch fails once, without a retry or a next batch
+    expect(scrapes).toBe(2);
   });
 
   test("scrapes the ratings in batches, keeping the batches done before a failure", async () => {

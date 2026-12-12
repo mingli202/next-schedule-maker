@@ -3,7 +3,7 @@ import { internalMutation, mutation, MutationCtx } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { internal } from "../_generated/api";
 import { Doc, Id } from "../_generated/dataModel";
-import { DAY } from "../util";
+import { DAY, MINUTE } from "../util";
 
 /**
  * Bump whenever the pdf parsing backend changes, so pdfs uploaded before the
@@ -15,6 +15,12 @@ export const PARSER_VERSION = 1;
  * The most uploads a regular user can keep at once
  */
 export const MAX_UPLOADS_PER_USER = 20;
+
+/**
+ * How long the sections replaced by a refresh are kept, so clients that
+ * already got their url can still download them
+ */
+export const REPLACED_SECTIONS_TTL = 10 * MINUTE;
 
 export type AddUploadReferenceResult =
   | { type: "user"; userUploadId: Id<"userUploads"> }
@@ -31,9 +37,13 @@ export type AddUploadReferenceResult =
  * a user or official reference to it, all in one transaction so the upload
  * can't be deleted in between.
  *
- * `createdUpload` is false when `newUpload` was given but not used (the pdf
- * was already uploaded, possibly by a concurrent request): the caller must
- * delete its storage.
+ * With `refresh`, an already stored upload gets the sections of `newUpload`
+ * (e.g. with freshly scraped ratings) instead of keeping its own, and
+ * re-uploading the latest official pdf refreshes it instead of being rejected.
+ *
+ * `usedNewUpload` is false when `newUpload` was given but not used (the pdf
+ * was already uploaded, possibly by a concurrent request, and not refreshed):
+ * the caller must delete its storage.
  */
 export const addUploadReference = internalMutation({
   args: {
@@ -43,15 +53,25 @@ export const addUploadReference = internalMutation({
     newUpload: v.optional(
       v.object({ storageId: v.id("_storage"), semester: v.string() }),
     ),
+    refresh: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
     args,
-  ): Promise<{ result: AddUploadReferenceResult; createdUpload: boolean }> => {
-    const done = (result: AddUploadReferenceResult, createdUpload = false) => ({
+  ): Promise<{ result: AddUploadReferenceResult; usedNewUpload: boolean }> => {
+    const done = (result: AddUploadReferenceResult, usedNewUpload = false) => ({
       result,
-      createdUpload,
+      usedNewUpload,
     });
+
+    /** replaces the stored upload's sections when refreshing */
+    const refreshed = async (upload: Doc<"uploads">) => {
+      if (!args.refresh || !args.newUpload) {
+        return false;
+      }
+      await replaceSections(ctx, upload, args.newUpload.storageId);
+      return true;
+    };
 
     let upload = await ctx.db
       .query("uploads")
@@ -67,7 +87,9 @@ export const addUploadReference = internalMutation({
         .order("desc")
         .first();
       if (upload && latest?.uploadId === upload._id) {
-        return done({ type: "alreadyOfficial" });
+        return (await refreshed(upload))
+          ? done({ type: "official", officialUploadId: latest._id }, true)
+          : done({ type: "alreadyOfficial" });
       }
     } else {
       const { user } = await getUserIdFromFirebaseId(ctx);
@@ -84,15 +106,18 @@ export const addUploadReference = internalMutation({
       const existing = upload
         ? userUploads.find((u) => u.uploadId === upload?._id)
         : undefined;
-      if (existing) {
-        return done({ type: "user", userUploadId: existing._id });
+      if (upload && existing) {
+        return done(
+          { type: "user", userUploadId: existing._id },
+          await refreshed(upload),
+        );
       }
       if (userUploads.length >= MAX_UPLOADS_PER_USER) {
         return done({ type: "quotaExceeded" });
       }
     }
 
-    let createdUpload = false;
+    let usedNewUpload = false;
     if (!upload) {
       if (!args.newUpload) {
         return done({ type: "missing" });
@@ -104,7 +129,9 @@ export const addUploadReference = internalMutation({
         semester: args.newUpload.semester,
       });
       upload = (await ctx.db.get("uploads", uploadId))!;
-      createdUpload = true;
+      usedNewUpload = true;
+    } else {
+      usedNewUpload = await refreshed(upload);
     }
 
     await claimUpload(ctx, upload);
@@ -115,7 +142,7 @@ export const addUploadReference = internalMutation({
         comments: args.official.comments,
         displayName: args.displayName,
       });
-      return done({ type: "official", officialUploadId }, createdUpload);
+      return done({ type: "official", officialUploadId }, usedNewUpload);
     }
 
     const userUploadId = await ctx.db.insert("userUploads", {
@@ -123,7 +150,34 @@ export const addUploadReference = internalMutation({
       uploadId: upload._id,
       displayName: args.displayName,
     });
-    return done({ type: "user", userUploadId }, createdUpload);
+    return done({ type: "user", userUploadId }, usedNewUpload);
+  },
+});
+
+/**
+ * Points the upload at the given sections, deleting its previous ones after
+ * {@link REPLACED_SECTIONS_TTL}
+ */
+async function replaceSections(
+  ctx: MutationCtx,
+  upload: Doc<"uploads">,
+  storageId: Id<"_storage">,
+) {
+  await ctx.db.patch("uploads", upload._id, { storageId });
+  await ctx.scheduler.runAfter(
+    REPLACED_SECTIONS_TTL,
+    internal.uploads.mutations.deleteStorage,
+    { storageId: upload.storageId },
+  );
+}
+
+/**
+ * Deletes the given file, e.g. sections replaced by a refresh
+ */
+export const deleteStorage = internalMutation({
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, { storageId }) => {
+    await ctx.storage.delete(storageId);
   },
 });
 
