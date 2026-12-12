@@ -7,6 +7,8 @@ const app = defineApp({
     DEV_FIREBASE_PROJECT_ID: v.string(),
     FIREBASE_PROJECT_ID: v.string(),
     BACKEND_URL: v.string(),
+    /** shared with the backend, authorizes scraping the ratings */
+    RATINGS_SCRAPE_SECRET: v.string(),
   },
 });
 

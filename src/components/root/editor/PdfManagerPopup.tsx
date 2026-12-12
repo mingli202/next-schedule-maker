@@ -306,6 +306,7 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
   const [fileError, setFileError] = useState<string | undefined>();
   const [isDragging, setIsDragging] = useState(false);
   const [isOfficial, setIsOfficial] = useState(false);
+  const [updateRatings, setUpdateRatings] = useState(false);
   const [commentsText, setCommentsText] = useState("");
   const { fetchAccessToken } = useAuthFromFirebase();
 
@@ -331,6 +332,10 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
             .filter(Boolean),
         }),
       );
+    }
+
+    if (updateRatings) {
+      formData.set("updateRatings", "true");
     }
 
     const token = await fetchAccessToken({ forceRefreshToken: false });
@@ -371,6 +376,7 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
     clearFile();
     setCommentsText("");
     setIsOfficial(false);
+    setUpdateRatings(false);
 
     if (parsed.data.type === "user") {
       onUploaded(parsed.data.userUploadId as Id<"userUploads">);
@@ -520,6 +526,30 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
         </div>
       </label>
 
+      <label
+        htmlFor="update-ratings"
+        className={cn(
+          "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
+          updateRatings
+            ? "border-primary/50 bg-primary/5"
+            : "hover:bg-muted/40",
+        )}
+      >
+        <Checkbox
+          id="update-ratings"
+          className="mt-0.5"
+          checked={updateRatings}
+          onCheckedChange={(checked) => setUpdateRatings(checked === true)}
+        />
+        <div className="flex flex-col gap-1">
+          <p className="text-sm leading-none font-medium">Update ratings</p>
+          <p className="text-muted-foreground text-xs">
+            Scrapes the ratings of every known and new teacher before saving.
+            Can take a few minutes
+          </p>
+        </div>
+      </label>
+
       {isOfficial && (
         <div className="flex flex-col gap-1.5">
           <label htmlFor="release-notes" className="text-sm font-medium">
@@ -563,7 +593,7 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
           pendingElement={
             <span className="flex items-center gap-2">
               <LoaderCircle className="size-4 animate-spin" />
-              Parsing…
+              {updateRatings ? "Scraping ratings…" : "Parsing…"}
             </span>
           }
           className="px-4 py-2 text-sm font-medium disabled:opacity-50"

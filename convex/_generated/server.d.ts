@@ -34,6 +34,7 @@ type Env = {
   readonly DEV_FIREBASE_PROJECT_ID: string;
   readonly ENV: "DEV" | "PROD";
   readonly FIREBASE_PROJECT_ID: string;
+  readonly RATINGS_SCRAPE_SECRET: string;
 };
 
 /**

@@ -10,13 +10,14 @@ export function profsOf(sectionsById: Record<string, Section>): string[] {
 }
 
 /**
- * Copies of the given sections with each leclab's rating set from
- * `ratingsByProf`, or null when its prof has no rating
+ * Copies of the given sections with each leclab's rating set to its prof's
+ * rating, or null when its prof has no rating
  */
 export function withRatings(
   sectionsById: Record<string, Section>,
-  ratingsByProf: Record<string, Rating>,
+  ratings: Rating[],
 ): Record<string, Section> {
+  const ratingsByProf = new Map(ratings.map((r) => [r.prof, r]));
   return Object.fromEntries(
     Object.entries(sectionsById).map(([id, section]) => [
       id,
@@ -24,7 +25,7 @@ export function withRatings(
         ...section,
         leclabs: section.leclabs.map((leclab) => ({
           ...leclab,
-          rating: ratingsByProf[leclab.prof] ?? null,
+          rating: ratingsByProf.get(leclab.prof) ?? null,
         })),
       },
     ]),

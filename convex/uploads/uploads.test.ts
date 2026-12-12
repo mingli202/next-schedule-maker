@@ -13,7 +13,7 @@ import { api } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import type { ParsedPdf, Rating, Section } from "../types.generated";
-import { MAX_PDF_SIZE } from "./httpActions";
+import { MAX_PDF_SIZE, RATINGS_BATCH_SIZE } from "./httpActions";
 import { MAX_UPLOADS_PER_USER, PARSER_VERSION } from "./mutations";
 
 const SECTION: Section = {
@@ -40,6 +40,17 @@ const PARSED: ParsedPdf = {
   semester: "Fall 2026",
   sectionsById: { [SECTION.id]: SECTION },
 };
+
+function withProf(id: string, prof: string): Section {
+  return { ...SECTION, id, leclabs: [{ ...SECTION.leclabs[0], prof }] };
+}
+
+function parsedWith(...sections: Section[]): ParsedPdf {
+  return {
+    ...PARSED,
+    sectionsById: Object.fromEntries(sections.map((s) => [s.id, s])),
+  };
+}
 
 const PDF_A = "%PDF-1.4 schedule A";
 const PDF_B = "%PDF-1.4 schedule B";
@@ -77,14 +88,52 @@ async function seedUser(t: T, firebaseId: string, role?: "admin") {
 
 function upload(
   as: Pick<T, "fetch">,
-  { content = PDF_A, official }: { content?: string; official?: string } = {},
+  {
+    content = PDF_A,
+    official,
+    updateRatings,
+  }: { content?: string; official?: string; updateRatings?: boolean } = {},
 ) {
   const fd = new FormData();
   fd.set("file", new File([content], "a.pdf", { type: "application/pdf" }));
   if (official !== undefined) {
     fd.set("official", official);
   }
+  if (updateRatings) {
+    fd.set("updateRatings", "true");
+  }
   return as.fetch("/sections/parse-pdf", { method: "POST", body: fd });
+}
+
+function rating(prof: string, overrides: Partial<Rating> = {}): Rating {
+  return {
+    prof,
+    score: 88,
+    avg: 4.6,
+    nRating: 19,
+    takeAgain: 90,
+    difficulty: 2.3,
+    status: "found",
+    pId: "123",
+    ...overrides,
+  };
+}
+
+/** the sections stored by the only upload */
+async function storedSections(t: T): Promise<Record<string, Section>> {
+  return t.run(async (ctx) => {
+    const [row] = await ctx.db.query("uploads").collect();
+    const blob = await ctx.storage.get(row.storageId);
+    return JSON.parse(await blob!.text());
+  });
+}
+
+async function ratingsTable(t: T) {
+  return t.run(async (ctx) =>
+    (await ctx.db.query("ratings").collect())
+      .map(({ _id, _creationTime, ...r }) => r)
+      .sort((a, b) => a.prof.localeCompare(b.prof)),
+  );
 }
 
 async function counts(t: T) {
@@ -97,6 +146,7 @@ async function counts(t: T) {
 
 beforeEach(() => {
   vi.stubEnv("BACKEND_URL", "http://backend.test");
+  vi.stubEnv("RATINGS_SCRAPE_SECRET", "secret");
   backendMock = vi.fn<FetchFn>(async () => Response.json(PARSED));
   vi.stubGlobal("fetch", backendMock);
   vi.useFakeTimers();
@@ -147,39 +197,145 @@ describe("POST /sections/parse-pdf", () => {
   test("attaches ratings from the ratings table to the stored sections", async () => {
     const t = setup();
     const alice = await seedUser(t, "alice", "admin");
-    const rating: Rating = {
-      prof: "Smith, Alice",
-      score: 88,
-      avg: 4.6,
-      nRating: 19,
-      takeAgain: 90,
-      difficulty: 2.3,
-      status: "found",
-      pId: "123",
-    };
-    await t.run((ctx) => ctx.db.insert("ratings", rating));
+    // accents: prof names can't be keys of convex objects
+    const accented = rating("Bérubé, Amélie");
+    await t.run((ctx) => ctx.db.insert("ratings", accented));
 
-    const unrated = {
-      ...SECTION,
-      id: "2",
-      leclabs: [{ ...SECTION.leclabs[0], prof: "Doe, John" }],
-    };
+    const rated = withProf("1", accented.prof);
+    const unrated = withProf("2", "Doe, John");
     backendMock.mockImplementation(async () =>
-      Response.json({
-        ...PARSED,
-        sectionsById: { ...PARSED.sectionsById, [unrated.id]: unrated },
-      }),
+      Response.json(parsedWith(rated, unrated)),
     );
 
     expect((await upload(alice)).status).toBe(200);
 
-    const stored = await t.run(async (ctx) => {
-      const [row] = await ctx.db.query("uploads").collect();
-      const blob = await ctx.storage.get(row.storageId);
-      return JSON.parse(await blob!.text());
-    });
-    expect(stored[SECTION.id].leclabs[0].rating).toStrictEqual(rating);
+    const stored = await storedSections(t);
+    expect(stored[rated.id].leclabs[0].rating).toStrictEqual(accented);
     expect(stored[unrated.id].leclabs[0].rating).toBeNull();
+    expect(backendMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("scrapes known and new profs into the ratings table when asked", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice", "admin");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("ratings", rating("Bérubé, Amélie", { pId: "1" }));
+      await ctx.db.insert("ratings", rating("Old, Prof", { pId: "2" }));
+      await ctx.db.insert(
+        "ratings",
+        rating("Gone, Glen", { pId: null, status: "foundn't" }),
+      );
+    });
+
+    const fresh = [
+      rating("Bérubé, Amélie", { pId: "1", score: 50 }),
+      rating("Old, Prof", { pId: "2" }),
+      rating("New, Nick", { pId: "3" }),
+    ];
+    let scrapeRequest: Request | undefined;
+    backendMock.mockImplementation(async (input, init) => {
+      const req = new Request(input, init);
+      if (req.url.endsWith("/ratings/scrape")) {
+        scrapeRequest = req;
+        return Response.json(fresh);
+      }
+      return Response.json(
+        parsedWith(withProf("1", "Bérubé, Amélie"), withProf("2", "New, Nick")),
+      );
+    });
+
+    expect((await upload(alice, { updateRatings: true })).status).toBe(200);
+
+    expect(scrapeRequest?.url).toBe("http://backend.test/ratings/scrape");
+    expect(scrapeRequest?.headers.get("X-Scrape-Secret")).toBe("secret");
+    // known profs are scraped with their pid, only unknown ones as new
+    expect(await scrapeRequest?.json()).toStrictEqual({
+      pids: { "Bérubé, Amélie": "1", "Old, Prof": "2", "Gone, Glen": null },
+      profs: ["New, Nick"],
+    });
+
+    // scraped ratings replace or add to the table, the others are kept
+    expect(await ratingsTable(t)).toStrictEqual(
+      [...fresh, rating("Gone, Glen", { pId: null, status: "foundn't" })].sort(
+        (a, b) => a.prof.localeCompare(b.prof),
+      ),
+    );
+
+    const stored = await storedSections(t);
+    expect(stored["1"].leclabs[0].rating).toStrictEqual(fresh[0]);
+    expect(stored["2"].leclabs[0].rating).toStrictEqual(fresh[2]);
+  });
+
+  test("fails the upload without storing when scraping the ratings fails", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice", "admin");
+    const existing = rating("Smith, Alice");
+    await t.run((ctx) => ctx.db.insert("ratings", existing));
+
+    backendMock.mockImplementation(async (input) =>
+      String(input).endsWith("/ratings/scrape")
+        ? new Response("blocked", { status: 503 })
+        : Response.json(PARSED),
+    );
+
+    const res = await upload(alice, { updateRatings: true });
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toStrictEqual({
+      error: "Failed to update the ratings",
+    });
+    expect(await counts(t)).toMatchObject({ uploads: 0, storage: 0 });
+    expect(await ratingsTable(t)).toStrictEqual([existing]);
+    // parse, then the scrape and its retry
+    expect(backendMock).toHaveBeenCalledTimes(3);
+  });
+
+  test("scrapes the ratings in batches, keeping the batches done before a failure", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice", "admin");
+    const profs = Array.from(
+      { length: RATINGS_BATCH_SIZE * 2 + 1 },
+      (_, i) => `Prof, ${String(i).padStart(3, "0")}`,
+    );
+    const batches: string[][] = [];
+    const scrapeBatches = (failFrom: number) =>
+      backendMock.mockImplementation(async (input, init) => {
+        if (!String(input).endsWith("/ratings/scrape")) {
+          return Response.json(
+            parsedWith(...profs.map((p, i) => withProf(`${i}`, p))),
+          );
+        }
+        const body: { profs: string[] } = JSON.parse(String(init?.body));
+        batches.push(body.profs);
+        if (batches.length > failFrom) {
+          return new Response("timed out", { status: 504 });
+        }
+        return Response.json(body.profs.map((p) => rating(p)));
+      });
+
+    scrapeBatches(1);
+    expect((await upload(alice, { updateRatings: true })).status).toBe(502);
+    // the first batch is saved, the second failed twice
+    expect(batches.map((b) => b.length)).toStrictEqual([
+      RATINGS_BATCH_SIZE,
+      RATINGS_BATCH_SIZE,
+      RATINGS_BATCH_SIZE,
+    ]);
+    expect(await ratingsTable(t)).toHaveLength(RATINGS_BATCH_SIZE);
+    expect(await counts(t)).toMatchObject({ uploads: 0, storage: 0 });
+
+    batches.length = 0;
+    scrapeBatches(Infinity);
+    expect((await upload(alice, { updateRatings: true })).status).toBe(200);
+    // the profs saved by the failed upload are now known, not new
+    expect(batches.map((b) => b.length)).toStrictEqual([
+      0,
+      RATINGS_BATCH_SIZE,
+      1,
+    ]);
+    expect(await ratingsTable(t)).toHaveLength(profs.length);
+    const stored = await storedSections(t);
+    expect(Object.values(stored).every((s) => s.leclabs[0].rating)).toBe(true);
   });
 
   test("dedupes the same pdf across users and repeat uploads", async () => {
