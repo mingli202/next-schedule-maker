@@ -101,30 +101,36 @@ given("section diff where only leclab title changes", () => {
   });
 });
 
-given("section diff where title and time change but instructor/type stay the same", () => {
-  when("matching old and new leclabs", () => {
-    then("it should keep the leclab paired so daytime diff is shown inline", () => {
-      const oldLeclabs = [
-        leclabFrom("LEC 01", "lecture", "Smith, Alice", [
-          dayTimeFrom("M", "1000", "1200"),
-        ]),
-      ];
-      const newLeclabs = [
-        leclabFrom("PHYSICAL EDUCATION", "lecture", "Smith, Alice", [
-          dayTimeFrom("M", "1200", "1400"),
-        ]),
-      ];
+given(
+  "section diff where title and time change but instructor/type stay the same",
+  () => {
+    when("matching old and new leclabs", () => {
+      then(
+        "it should keep the leclab paired so daytime diff is shown inline",
+        () => {
+          const oldLeclabs = [
+            leclabFrom("LEC 01", "lecture", "Smith, Alice", [
+              dayTimeFrom("M", "1000", "1200"),
+            ]),
+          ];
+          const newLeclabs = [
+            leclabFrom("PHYSICAL EDUCATION", "lecture", "Smith, Alice", [
+              dayTimeFrom("M", "1200", "1400"),
+            ]),
+          ];
 
-      const { matchedOldItems, addedNewItems } = matchLeclabsForDiff(
-        oldLeclabs,
-        newLeclabs,
+          const { matchedOldItems, addedNewItems } = matchLeclabsForDiff(
+            oldLeclabs,
+            newLeclabs,
+          );
+
+          expect(matchedOldItems.map((item) => item.newIndex)).toEqual([0]);
+          expect(addedNewItems).toEqual([]);
+        },
       );
-
-      expect(matchedOldItems.map((item) => item.newIndex)).toEqual([0]);
-      expect(addedNewItems).toEqual([]);
     });
-  });
-});
+  },
+);
 
 given(
   "realistic section diff where day times are reordered, changed, removed, and added",

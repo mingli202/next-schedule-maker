@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { Button, PageLoading } from "src/components";
 import SavedList from "src/components/SavedList";
 import { useSavedSchedule } from "src/hooks";
+import { useSectionsSourceKey } from "src/lib/store/section";
 import { CurrentScheduleSectionsLegend } from "./CurrentScheduleSectionsLegend";
 import { LoginIndicator } from "./LoginIndicator";
 
@@ -22,14 +23,15 @@ export default function SavedSchedules() {
     setSavedSchedule,
     isLoading,
   } = useSavedSchedule();
+  const sourceKey = useSectionsSourceKey();
 
   const handleClick = useCallback(() => {
     setSavedSchedule({
       name: "Untitled",
-      source: "default",
+      source: sourceKey,
       sections: currentSections,
     });
-  }, [currentSections, setSavedSchedule]);
+  }, [currentSections, setSavedSchedule, sourceKey]);
 
   const handleSavedScheduleSelect = useCallback(
     (schedule: SavedSchedule) => {

@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { CollectionPolicy } from "./types";
+import { Rating } from "./types.generated";
 
 const schema = defineSchema({
   sectionsBackup: defineTable({
@@ -18,6 +19,7 @@ const schema = defineSchema({
     firebaseId: v.string(),
     collectionPolicy: CollectionPolicy,
     schedulesVersion: v.number(),
+    role: v.optional(v.union(v.literal("admin"))),
   }).index("by_firebaseId", ["firebaseId"]),
 
   schedules: defineTable({
@@ -36,6 +38,31 @@ const schema = defineSchema({
     feedback: v.string(),
     contactInfo: v.optional(v.string()),
   }),
+
+  userUploads: defineTable({
+    userId: v.id("users"),
+    uploadId: v.id("uploads"),
+    displayName: v.string(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_uploadId", ["uploadId"]),
+
+  uploads: defineTable({
+    semester: v.string(),
+    hash: v.string(),
+    /** missing on uploads parsed before parser versioning */
+    parserVersion: v.optional(v.number()),
+    storageId: v.id("_storage"),
+    deleteScheduleId: v.optional(v.id("_scheduled_functions")),
+  }).index("by_hash_parserVersion", ["hash", "parserVersion"]),
+
+  ratings: defineTable(Rating).index("by_prof", ["prof"]),
+
+  officialUploads: defineTable({
+    comments: v.array(v.string()),
+    uploadId: v.id("uploads"),
+    displayName: v.string(),
+  }).index("by_uploadId", ["uploadId"]),
 });
 
 export default schema;

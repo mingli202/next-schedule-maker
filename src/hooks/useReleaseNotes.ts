@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
-import { useSectionStore } from "src/lib/store/section";
+import { LocalStorageKey } from "src/lib/storageKeys";
 
-export function useReleaseNotes() {
-  const store = useSectionStore();
-
-  const key = "last-seen-version";
-  const currentVersion = store.filename;
+/**
+ * Opens the release notes once per version
+ * @param version the latest version, undefined when there is none
+ * */
+export function useReleaseNotes(version: string | undefined) {
+  const key = LocalStorageKey.LAST_SEEN_VERSION;
   const [shouldOpen, setShouldOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    const storedVersion = localStorage.getItem(key);
-
-    if (storedVersion === null || storedVersion !== currentVersion) {
+    if (version && localStorage.getItem(key) !== version) {
       setShouldOpen(true);
     }
-  }, [currentVersion]);
+  }, [version]);
 
   const close = useCallback(() => {
     setShouldOpen(false);
-    localStorage.setItem(key, currentVersion);
-  }, [currentVersion]);
+    if (version) {
+      localStorage.setItem(key, version);
+    }
+  }, [version]);
 
   const open = useCallback(() => {
     setShouldOpen(true);

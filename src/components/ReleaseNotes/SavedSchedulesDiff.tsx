@@ -1,7 +1,6 @@
 import { type ComponentProps, Fragment, useMemo } from "react";
 import { useSavedSchedule } from "src/hooks";
 import isValidAdditionToSchedule from "src/lib/schedule/isValidAdditionToSchedule";
-import { useSectionStore } from "src/lib/store/section";
 import { cn } from "src/lib/utils";
 import type { Section } from "src/types/generated";
 import SectionCard from "../SectionCard";
@@ -18,13 +17,14 @@ type ModifiedSection = {
 type SavedSchedulesDiffProps = {
   sectionsRemoved: Section[];
   previousSectionsChanged: Section[];
+  newSectionsById: Map<string, Section>;
 };
 export function SavedSchedulesDiff({
   sectionsRemoved,
   previousSectionsChanged,
+  newSectionsById,
 }: SavedSchedulesDiffProps) {
   const { schedules } = useSavedSchedule();
-  const { sectionsById } = useSectionStore();
 
   const sectionsRemovedById = useMemo(
     () => Object.fromEntries(sectionsRemoved.map((s) => [s.id, s])),
@@ -61,7 +61,7 @@ export function SavedSchedulesDiff({
 
           for (const section of savedSchedule.sections) {
             const id = section.sectionId;
-            const fullSection = sectionsById.get(id);
+            const fullSection = newSectionsById.get(id);
 
             if (id in allModifiedSectionsById) {
               modifiedSections.push({
@@ -87,7 +87,7 @@ export function SavedSchedulesDiff({
             isValid,
           } as const;
         }),
-    [schedules, allModifiedSectionsById, sectionsById],
+    [schedules, allModifiedSectionsById, newSectionsById],
   );
 
   return (

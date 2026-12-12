@@ -1,83 +1,134 @@
+import { convexQuery } from "@convex-dev/react-query";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import type { SectionByIdSchema, SectionStore } from "src/types";
-import { type DataVersionCommit, LatestVersionCommit } from "src/types/enums";
-import { GlobalAllSections, type SectionsDiff } from "src/types/generated";
+import { api } from "convex/_generated/api";
+import { useDeferredValue, useMemo } from "react";
+import { ZodError } from "zod";
+import { useUserUploads } from "src/hooks/useUserUploads";
+import { SectionByIdSchema, type SectionStore } from "src/types";
+import type { Section } from "src/types/generated";
+import {
+  OFFICIAL_SOURCE_KEY,
+  officialToSource,
+  type SectionsSource,
+  type SourceKey,
+  useDataSourceStore,
+  userUploadToSource,
+} from "./data-source";
 
-export const allSectionsQueryOptions = (
-  commit: DataVersionCommit = LatestVersionCommit,
-) =>
-  queryOptions({
-    queryKey: ["section-store", commit],
-    queryFn: () => fetchStore(commit),
+const SECTION_STORE_KEY = "section-store";
+
+/** Plain JSON so the cache can be dehydrated during SSR */
+type RawSectionStore = {
+  semester: string;
+  filename: string;
+  sectionsById: Record<string, Section>;
+};
+
+const EMPTY_SECTION_STORE: RawSectionStore = {
+  semester: "No data",
+  filename: "no official upload yet",
+  sectionsById: {},
+};
+
+/**
+ * The query options for the sections of the given source.
+ * null means there is no official upload yet
+ * */
+export function sectionStoreQueryOptions(source: SectionsSource | null) {
+  return queryOptions({
+    queryKey: [SECTION_STORE_KEY, source?.id ?? "none", source?.storageUrl],
+    queryFn: async ({ signal }): Promise<RawSectionStore> => {
+      if (!source) {
+        return EMPTY_SECTION_STORE;
+      }
+
+      const res = await fetch(source.storageUrl, { signal });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch sections (${res.status})`);
+      }
+
+      return {
+        semester: source.semester,
+        filename: source.displayName,
+        sectionsById: SectionByIdSchema.parse(await res.json()),
+      };
+    },
+    select: toSectionStore,
     staleTime: Infinity,
+    // a schema mismatch won't fix itself on retry
+    retry: (count, error) => !(error instanceof ZodError) && count < 5,
+    retryDelay: (count) => {
+      // exponential backoff + random jitter
+      const base = Math.min(1000 * 2 ** count, 30_000);
+      return base + (base * (Math.random() - 0.5)) / 5;
+    },
   });
-
-export function useSectionStore(
-  commit: DataVersionCommit = LatestVersionCommit,
-) {
-  const { data } = useSuspenseQuery(allSectionsQueryOptions(commit));
-  return data;
 }
 
-export async function fetchStore(
-  commit: DataVersionCommit,
-): Promise<SectionStore> {
-  const res = await fetch(
-    `https://raw.githubusercontent.com/mingli202/scraper/${commit}/all_sections_final.json`,
-  );
-
-  let sectionsMap: SectionByIdSchema = {};
-  let semester = "";
-  let filename = "";
-  let sectionsDiff: SectionsDiff = {
-    previousSectionsChanged: [],
-    sectionsAdded: [],
-    sectionsRemoved: [],
-  };
-  let comments: string[] = [];
-
-  if (res.ok) {
-    try {
-      const json = await res.json();
-      const globalAllSections = GlobalAllSections.parse(json);
-
-      semester = globalAllSections.semester;
-      filename = globalAllSections.filename;
-      if (globalAllSections.sectionsDiff !== null) {
-        sectionsDiff = globalAllSections.sectionsDiff;
-      }
-      sectionsMap = globalAllSections.sectionsById;
-      comments = globalAllSections.comments;
-    } catch (e) {
-      console.error("Failed to parse sections data: ", e);
-    }
-  } else {
-    console.error("Failed to fetch from github");
-  }
-
-  const sections = Object.entries(sectionsMap);
-
-  const sectionsById = new Map(sections);
-
-  const professors = new Set(
-    sections
-      .flatMap(([_, section]) => section.leclabs.map((leclab) => leclab.prof))
-      .filter((prof) => prof.trim() !== ""),
-  );
-
-  const codes = new Set(
-    sections
-      .map(([_, section]) => section.code)
-      .filter((code) => code.trim() !== ""),
-  );
+/**
+ * module level so react-query memoizes the select result
+ * */
+function toSectionStore(raw: RawSectionStore): SectionStore {
+  const sections = Object.entries(raw.sectionsById);
 
   return {
-    semester,
-    filename,
-    sectionsDiff,
-    comments,
-    sectionsById,
-    professors,
-    codes,
-  } satisfies SectionStore;
+    semester: raw.semester,
+    filename: raw.filename,
+    sectionsById: new Map(sections),
+    professors: new Set(
+      sections
+        .flatMap(([, section]) => section.leclabs.map((leclab) => leclab.prof))
+        .filter((prof) => prof.trim() !== ""),
+    ),
+  };
+}
+
+/**
+ * The latest official upload as a source, null if there is none
+ * */
+export function useLatestOfficialSource(): SectionsSource | null {
+  const { data } = useSuspenseQuery(
+    convexQuery(api.uploads.queries.getLatestOfficialUploadData, {}),
+  );
+  return useMemo(() => (data ? officialToSource(data) : null), [data]);
+}
+
+/**
+ * The currently selected source, falling back to the official one when the
+ * selected upload is unavailable. Identity is stable across renders
+ * */
+export function useSectionsSource(): SectionsSource | null {
+  const selection = useDataSourceStore((s) => s.selection);
+  const official = useLatestOfficialSource();
+  const userUploads = useUserUploads();
+
+  return useMemo(() => {
+    if (selection.type === "upload") {
+      const found = userUploads?.find(
+        (u) => u.userUploadId === selection.userUploadId,
+      );
+      if (found) {
+        return userUploadToSource(found);
+      }
+    }
+    return official;
+  }, [selection, official, userUploads]);
+}
+
+/**
+ * The key of the source the section store currently shows. Deferred like
+ * useSectionStore so it never runs ahead of the sections while a newly
+ * selected source loads
+ * */
+export function useSectionsSourceKey(): SourceKey {
+  return useDeferredValue(useSectionsSource())?.key ?? OFFICIAL_SOURCE_KEY;
+}
+
+/**
+ * The section store. Keeps showing the previous data while a newly selected
+ * source loads instead of suspending
+ * */
+export function useSectionStore(): SectionStore {
+  const source = useDeferredValue(useSectionsSource());
+  return useSuspenseQuery(sectionStoreQueryOptions(source)).data;
 }

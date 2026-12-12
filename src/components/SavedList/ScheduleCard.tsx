@@ -8,8 +8,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { useSourceLabel } from "src/hooks/useSourceLabel";
 import { getColorFromIndex } from "src/lib/colors";
-import { useSectionStore } from "src/lib/store/section";
+import { isSameSourceKey } from "src/lib/store/data-source";
+import { useSectionStore, useSectionsSourceKey } from "src/lib/store/section";
 import { cn } from "src/lib/utils";
 import Button from "../Button";
 
@@ -34,6 +36,8 @@ function ScheduleCard({
 }: Props & HTMLAttributes<HTMLDivElement> & HTMLMotionProps<"div">) {
   const editRef = useRef<HTMLDivElement>(null);
   const { sectionsById } = useSectionStore();
+  const currentKey = useSectionsSourceKey();
+  const sourceLabel = useSourceLabel(schedule.source);
 
   const [editName, setEditName] = useState(false);
 
@@ -185,6 +189,11 @@ function ScheduleCard({
           </>
         )}
       </div>
+      {!isSameSourceKey(schedule.source, currentKey) && (
+        <p className="text-muted-foreground line-clamp-1 px-1 text-xs">
+          Made with {sourceLabel}
+        </p>
+      )}
     </motion.div>
   );
 }

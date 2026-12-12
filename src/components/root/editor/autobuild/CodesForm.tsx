@@ -413,7 +413,9 @@ function ARange(props: ARangeProps) {
               max={name === "rating" ? 5 : 100}
               placeholder="0"
               step={1}
-              onChange={(e) => onRangeChanged(name, { from: e.target.value, to: "" })}
+              onChange={(e) =>
+                onRangeChanged(name, { from: e.target.value, to: "" })
+              }
               defaultValue={displayMin}
             />
           </div>
@@ -432,7 +434,9 @@ function ARange(props: ARangeProps) {
               max={name === "rating" ? 5 : 100}
               placeholder={name === "rating" ? "5" : "100"}
               step={1}
-              onChange={(e) => onRangeChanged(name, { from: "", to: e.target.value })}
+              onChange={(e) =>
+                onRangeChanged(name, { from: "", to: e.target.value })
+              }
               defaultValue={displayMax}
             />
           </div>

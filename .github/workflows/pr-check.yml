@@ -50,7 +50,8 @@ jobs:
       - name: Run tests
         id: test
         continue-on-error: true
-        run: bun test
+        # convex tests need vitest's edge-runtime, so they can't run under bun test
+        run: bun run test && bun run test:convex
 
       - name: Build
         id: build
