@@ -3,7 +3,10 @@ import { memo, useCallback, useMemo } from "react";
 import { type Components, Virtuoso } from "react-virtuoso";
 import Button from "src/components/Button";
 import { useSavedSchedule } from "src/hooks";
-import { useSectionsSourceKey } from "src/lib/store/section";
+import {
+  useSectionsSemester,
+  useSectionsSourceKey,
+} from "src/lib/store/section";
 import { cn } from "src/lib/utils";
 import type { SavedSection } from "src/types/schedule";
 import Schedule from "./Schedule";
@@ -37,6 +40,7 @@ const MemoizedSchedule = memo(
 
     const { setSavedSchedule } = useSavedSchedule();
     const sourceKey = useSectionsSourceKey();
+    const semester = useSectionsSemester();
 
     const onScheduleSaved = useCallback(
       (schedule: SavedSection[]) => {
@@ -44,9 +48,10 @@ const MemoizedSchedule = memo(
           sections: schedule,
           name: "Untitled",
           source: sourceKey,
+          semester,
         });
       },
-      [setSavedSchedule, sourceKey],
+      [setSavedSchedule, sourceKey, semester],
     );
 
     return (

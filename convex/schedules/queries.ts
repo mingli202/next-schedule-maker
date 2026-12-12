@@ -20,6 +20,7 @@ export const getSchedules = query({
           creationTime: schedule._creationTime,
           name: schedule.name,
           source: schedule.source,
+          semester: schedule.semester,
           sections: schedule.sections,
         } satisfies SavedSchedule;
       }),

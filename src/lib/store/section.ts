@@ -1,6 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "convex/_generated/api";
+import type { CurrentSemester } from "convex/schedules/semester";
 import { useDeferredValue, useMemo } from "react";
 import { ZodError } from "zod";
 import { useUserUploads } from "src/hooks/useUserUploads";
@@ -122,6 +123,27 @@ export function useSectionsSource(): SectionsSource | null {
  * */
 export function useSectionsSourceKey(): SourceKey {
   return useDeferredValue(useSectionsSource())?.key ?? OFFICIAL_SOURCE_KEY;
+}
+
+/**
+ * The semester of the source the section store currently shows. Deferred like
+ * useSectionStore
+ * */
+export function useSectionsSemester(): string {
+  return (
+    useDeferredValue(useSectionsSource())?.semester ??
+    EMPTY_SECTION_STORE.semester
+  );
+}
+
+/**
+ * The semester of the latest official upload and since when it is the
+ * current one, null if there is no official upload
+ * */
+export function useCurrentOfficialSemester(): CurrentSemester | null {
+  return useSuspenseQuery(
+    convexQuery(api.uploads.queries.getCurrentSemester, {}),
+  ).data;
 }
 
 /**
