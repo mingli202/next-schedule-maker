@@ -12,7 +12,7 @@ import {
 import { api } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
-import type { ParsedPdf, Section } from "../types.generated";
+import type { ParsedPdf, Rating, Section } from "../types.generated";
 import { MAX_PDF_SIZE } from "./httpActions";
 import { MAX_UPLOADS_PER_USER, PARSER_VERSION } from "./mutations";
 
@@ -142,6 +142,44 @@ describe("POST /sections/parse-pdf", () => {
       return JSON.parse(await blob!.text());
     });
     expect(stored).toStrictEqual(PARSED.sectionsById);
+  });
+
+  test("attaches ratings from the ratings table to the stored sections", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice", "admin");
+    const rating: Rating = {
+      prof: "Smith, Alice",
+      score: 88,
+      avg: 4.6,
+      nRating: 19,
+      takeAgain: 90,
+      difficulty: 2.3,
+      status: "found",
+      pId: "123",
+    };
+    await t.run((ctx) => ctx.db.insert("ratings", rating));
+
+    const unrated = {
+      ...SECTION,
+      id: "2",
+      leclabs: [{ ...SECTION.leclabs[0], prof: "Doe, John" }],
+    };
+    backendMock.mockImplementation(async () =>
+      Response.json({
+        ...PARSED,
+        sectionsById: { ...PARSED.sectionsById, [unrated.id]: unrated },
+      }),
+    );
+
+    expect((await upload(alice)).status).toBe(200);
+
+    const stored = await t.run(async (ctx) => {
+      const [row] = await ctx.db.query("uploads").collect();
+      const blob = await ctx.storage.get(row.storageId);
+      return JSON.parse(await blob!.text());
+    });
+    expect(stored[SECTION.id].leclabs[0].rating).toStrictEqual(rating);
+    expect(stored[unrated.id].leclabs[0].rating).toBeNull();
   });
 
   test("dedupes the same pdf across users and repeat uploads", async () => {

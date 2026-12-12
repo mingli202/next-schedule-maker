@@ -4,6 +4,7 @@ import { ParsedPdf } from "../../src/types/generated";
 import { OfficialUploadMetaData } from "../types";
 import { corsHeaders } from "../cors";
 import type { AddUploadReferenceResult } from "./mutations";
+import { profsOf, withRatings } from "../ratings/helpers";
 
 /** Largest pdf accepted, in bytes */
 export const MAX_PDF_SIZE = 10 * 1024 * 1024;
@@ -97,8 +98,14 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
       return json({ error: parsed.error }, parsed.status);
     }
 
+    const { sectionsById } = parsed.parsed;
+    const ratingsByProf = await ctx.runQuery(
+      internal.ratings.queries.getRatingsByProf,
+      { profs: profsOf(sectionsById) },
+    );
+
     const storageId = await ctx.storage.store(
-      toBlob(parsed.parsed.sectionsById),
+      toBlob(withRatings(sectionsById, ratingsByProf)),
     );
     let createdUpload = false;
     try {
