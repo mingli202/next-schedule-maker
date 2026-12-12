@@ -1,7 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "convex/_generated/api";
-import type { CurrentSemester } from "convex/schedules/semester";
+import type { OfficialSemesterPeriod } from "convex/schedules/semester";
 import { useDeferredValue, useMemo } from "react";
 import { ZodError } from "zod";
 import { useUserUploads } from "src/hooks/useUserUploads";
@@ -137,12 +137,12 @@ export function useSectionsSemester(): string {
 }
 
 /**
- * The semester of the latest official upload and since when it is the
- * current one, null if there is no official upload
+ * The official uploads needed to tell which semester the schedules without
+ * one are for, oldest first
  * */
-export function useCurrentOfficialSemester(): CurrentSemester | null {
+export function useOfficialSemesterHistory(): OfficialSemesterPeriod[] {
   return useSuspenseQuery(
-    convexQuery(api.uploads.queries.getCurrentSemester, {}),
+    convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
   ).data;
 }
 

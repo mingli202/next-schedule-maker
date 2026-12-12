@@ -7,7 +7,7 @@ import type { SavedSchedule, SavedScheduleInput } from "convex/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useIndexedDb } from "src/hooks";
 import {
-  useCurrentOfficialSemester,
+  useOfficialSemesterHistory,
   useSectionsSemester,
 } from "src/lib/store/section";
 import { IndexedDbKey } from "src/lib/storageKeys";
@@ -97,7 +97,7 @@ function pruneResolvedPendingSchedules(
 export function useSavedSchedule() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const semester = useSectionsSemester();
-  const currentOfficialSemester = useCurrentOfficialSemester();
+  const officialSemesterHistory = useOfficialSemesterHistory();
 
   const [pendingSchedules, setPendingSchedules] = useState<SavedSchedule[]>([]);
   const [clientToServerIdMap, setClientToServerIdMap] = useState<ScheduleIdMap>(
@@ -374,7 +374,7 @@ export function useSavedSchedule() {
 
     return allSchedules.filter(
       (schedule) =>
-        semesterOfSchedule(schedule, currentOfficialSemester) === semester,
+        semesterOfSchedule(schedule, officialSemesterHistory) === semester,
     );
   }, [
     isAuthenticated,
@@ -382,7 +382,7 @@ export function useSavedSchedule() {
     schedulesQuery,
     clientToServerIdMap,
     pendingSchedules,
-    currentOfficialSemester,
+    officialSemesterHistory,
     semester,
   ]);
 

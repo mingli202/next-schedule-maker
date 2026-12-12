@@ -119,7 +119,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       ),
       // filters the saved schedules
       context.queryClient.ensureQueryData(
-        convexQuery(api.uploads.queries.getCurrentSemester, {}),
+        convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
       ),
     ]);
     await context.queryClient.ensureQueryData(

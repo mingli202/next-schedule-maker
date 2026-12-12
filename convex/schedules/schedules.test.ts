@@ -7,7 +7,11 @@ import schema from "../schema";
 import { modules } from "../test.setup";
 import { DAY } from "../util";
 import { OLD_SCHEDULES_BATCH_SIZE, OLD_SCHEDULES_TTL } from "./mutations";
-import { SEMESTER_STORED_SINCE, semesterOfSchedule } from "./semester";
+import {
+  isOlderSemester,
+  SEMESTER_STORED_SINCE,
+  semesterOfSchedule,
+} from "./semester";
 
 type T = TestConvex<typeof schema>;
 
@@ -70,57 +74,73 @@ async function remainingSchedules(t: T) {
 }
 
 describe("semesterOfSchedule", () => {
-  const since = SEMESTER_STORED_SINCE + DAY;
-  const current = { semester: WINTER, since };
+  const winterSince = SEMESTER_STORED_SINCE + DAY;
+  const history = [
+    { semester: FALL, since: SEMESTER_STORED_SINCE - DAY },
+    { semester: WINTER, since: winterSince },
+  ];
 
   test("uses the stored semester", () => {
     expect(
-      semesterOfSchedule({ semester: FALL, creationTime: 0 }, current),
+      semesterOfSchedule({ semester: FALL, creationTime: 0 }, history),
     ).toBe(FALL);
   });
 
-  test("legacy schedules saved since the current semester are for it", () => {
-    expect(semesterOfSchedule({ creationTime: since }, current)).toBe(WINTER);
-  });
-
-  test("legacy schedules saved before the current semester are unknown", () => {
-    expect(
-      semesterOfSchedule({ creationTime: since - 1 }, current),
-    ).toBeUndefined();
-    expect(semesterOfSchedule({ creationTime: since }, null)).toBeUndefined();
+  test("legacy schedules are for the official semester when saved", () => {
+    expect(semesterOfSchedule({ creationTime: winterSince }, history)).toBe(
+      WINTER,
+    );
+    expect(semesterOfSchedule({ creationTime: winterSince - 1 }, history)).toBe(
+      FALL,
+    );
   });
 
   test("legacy schedules saved before semesters were stored are unknown", () => {
-    const old = { semester: WINTER, since: 0 };
     expect(
-      semesterOfSchedule({ creationTime: SEMESTER_STORED_SINCE - 1 }, old),
+      semesterOfSchedule({ creationTime: SEMESTER_STORED_SINCE - 1 }, history),
     ).toBeUndefined();
     expect(
-      semesterOfSchedule({ creationTime: SEMESTER_STORED_SINCE }, old),
-    ).toBe(WINTER);
+      semesterOfSchedule({ creationTime: SEMESTER_STORED_SINCE }, []),
+    ).toBeUndefined();
   });
 });
 
-describe("getCurrentSemester", () => {
-  test("is null without official uploads", async () => {
-    const t = setup();
-    expect(await t.query(api.uploads.queries.getCurrentSemester)).toBeNull();
+describe("isOlderSemester", () => {
+  test("orders by year then season", () => {
+    expect(isOlderSemester("FALL 2026", "WINTER 2027")).toBe(true);
+    expect(isOlderSemester("WINTER 2027", "fall 2026")).toBe(false);
+    expect(isOlderSemester("WINTER 2026", "SUMMER 2026")).toBe(true);
+    expect(isOlderSemester("SUMMER 2026", "FALL 2026")).toBe(true);
+    expect(isOlderSemester("FALL 2026", "FALL 2026")).toBe(false);
   });
 
-  test("starts at the first official upload of the latest semester", async () => {
+  test("is false when a semester can't be parsed", () => {
+    expect(isOlderSemester("whenever", "FALL 2026")).toBe(false);
+    expect(isOlderSemester("FALL 2026", "whenever")).toBe(false);
+  });
+});
+
+describe("getOfficialSemesterHistory", () => {
+  test("is empty without official uploads", async () => {
     const t = setup();
+    expect(
+      await t.query(api.uploads.queries.getOfficialSemesterHistory),
+    ).toEqual([]);
+  });
+
+  test("starts at the latest official upload before semesters were stored", async () => {
+    vi.setSystemTime(SEMESTER_STORED_SINCE - 2 * DAY);
+    const t = setup();
+    await officialUpload(t, "SUMMER 2026");
+    vi.advanceTimersByTime(DAY);
     await officialUpload(t, FALL);
-    vi.advanceTimersByTime(DAY);
-    const winterStart = Date.now();
-    await officialUpload(t, WINTER);
-    vi.advanceTimersByTime(DAY);
-    // an updated pdf of the same semester doesn't restart it
+    vi.setSystemTime(SEMESTER_STORED_SINCE + DAY);
     await officialUpload(t, WINTER);
 
-    const current = await t.query(api.uploads.queries.getCurrentSemester);
-    expect(current?.semester).toBe(WINTER);
-    expect(current?.since).toBeGreaterThanOrEqual(winterStart);
-    expect(current?.since).toBeLessThan(winterStart + DAY);
+    const history = await t.query(
+      api.uploads.queries.getOfficialSemesterHistory,
+    );
+    expect(history.map((p) => p.semester)).toEqual([FALL, WINTER]);
   });
 });
 
@@ -177,6 +197,18 @@ describe("deleteOldSchedules", () => {
     expect(remaining).not.toContain(before);
   });
 
+  test("keeps the schedules of newer semesters", async () => {
+    const t = setup();
+    const userId = await seedUser(t);
+    await officialUpload(t, FALL);
+    const winter = await schedule(t, userId, WINTER);
+    const unparseable = await schedule(t, userId, "whenever");
+
+    await t.mutation(internal.schedules.mutations.deleteOldSchedules, {});
+
+    expect(await remainingSchedules(t)).toEqual([winter, unparseable]);
+  });
+
   test("keeps everything without an official upload", async () => {
     const t = setup();
     const userId = await seedUser(t);
@@ -206,6 +238,44 @@ describe("official upload of a new semester", () => {
 
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await remainingSchedules(t)).toEqual([winter]);
+  });
+
+  test("an earlier transition's deletion leaves the later one its full delay", async () => {
+    const t = setup();
+    const userId = await seedUser(t);
+    await officialUpload(t, "SUMMER 2026");
+    const summer = await schedule(t, userId, "SUMMER 2026");
+
+    vi.advanceTimersByTime(DAY);
+    await officialUpload(t, FALL);
+    vi.advanceTimersByTime(OLD_SCHEDULES_TTL - 2 * DAY);
+    await officialUpload(t, WINTER);
+    const fall = await schedule(t, userId, FALL);
+
+    // the summer -> fall deletion is due, but winter only just started
+    vi.advanceTimersByTime(2 * DAY);
+    await t.finishInProgressScheduledFunctions();
+    expect(await remainingSchedules(t)).toEqual(
+      expect.arrayContaining([summer, fall]),
+    );
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await remainingSchedules(t)).not.toContain(fall);
+  });
+
+  test("reverting a mistaken upload keeps the schedules of the semester", async () => {
+    const t = setup();
+    const userId = await seedUser(t);
+    await officialUpload(t, FALL);
+    const legacyFall = await schedule(t, userId);
+
+    vi.advanceTimersByTime(DAY);
+    await officialUpload(t, WINTER);
+    vi.advanceTimersByTime(DAY);
+    await officialUpload(t, FALL);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await remainingSchedules(t)).toEqual([legacyFall]);
   });
 
   test("an updated pdf of the same semester schedules no deletion", async () => {

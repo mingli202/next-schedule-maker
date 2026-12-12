@@ -151,6 +151,7 @@ export const addUploadReference = internalMutation({
         ctx,
         latestOfficial,
         upload,
+        officialUploadId,
       );
       return done({ type: "official", officialUploadId }, usedNewUpload);
     }
@@ -172,6 +173,7 @@ async function scheduleOldSchedulesDeletionIfNewSemester(
   ctx: MutationCtx,
   previousOfficial: Doc<"officialUploads"> | null,
   newOfficialUpload: Doc<"uploads">,
+  newOfficialUploadId: Id<"officialUploads">,
 ) {
   const previousUpload =
     previousOfficial &&
@@ -179,12 +181,12 @@ async function scheduleOldSchedulesDeletionIfNewSemester(
   if (previousUpload?.semester === newOfficialUpload.semester) {
     return;
   }
-  // which schedules are old is decided when it runs, so reverting a mistaken
+  // skipped if another semester is official by then, so reverting a mistaken
   // upload within the delay spares the schedules of the reverted semester
   await ctx.scheduler.runAfter(
     OLD_SCHEDULES_TTL,
     internal.schedules.mutations.deleteOldSchedules,
-    {},
+    { startedBy: newOfficialUploadId },
   );
 }
 

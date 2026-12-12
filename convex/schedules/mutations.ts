@@ -1,10 +1,10 @@
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalMutation, mutation } from "../_generated/server";
-import { currentSemester } from "../uploads/queries";
+import { currentSemester, officialSemesterHistory } from "../uploads/queries";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { DAY, withoutUndefined } from "../util";
-import { semesterOfSchedule } from "./semester";
+import { isOlderSemester, semesterOfSchedule } from "./semester";
 
 /**
  * How long schedules of older semesters are kept once an official upload
@@ -86,32 +86,51 @@ export const deleteSchedule = mutation({
 });
 
 /**
- * Deletes the schedules that are not for the semester of the latest official
- * upload, a batch at a time. Run it from the CLI to clear them right away:
- * `bunx convex run schedules/mutations:deleteOldSchedules`
+ * Deletes the schedules for semesters older than the one of the latest
+ * official upload, a batch at a time. Run it from the CLI to clear them right
+ * away: `bunx convex run schedules/mutations:deleteOldSchedules`
+ *
+ * Schedules for newer semesters (e.g. made with a personal upload of the next
+ * semester) and ones whose semester can't be ordered are kept.
  */
 export const deleteOldSchedules = internalMutation({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, { cursor }) => {
+  args: {
+    cursor: v.optional(v.string()),
+    /**
+     * the official upload that started the new semester this deletion was
+     * scheduled for. When set, nothing is deleted unless it still started the
+     * current semester: a newer transition scheduled its own deletion, which
+     * keeps the full delay to revert it
+     */
+    startedBy: v.optional(v.id("officialUploads")),
+  },
+  handler: async (ctx, { cursor, startedBy }) => {
     const current = await currentSemester(ctx);
     // without an official upload there is no current semester to keep
     if (!current) {
       return;
     }
+    if (startedBy !== undefined && startedBy !== current.startedBy) {
+      return;
+    }
 
+    const history = await officialSemesterHistory(ctx);
     const { page, isDone, continueCursor } = await ctx.db
       .query("schedules")
       .paginate({ cursor: cursor ?? null, numItems: OLD_SCHEDULES_BATCH_SIZE });
 
     await Promise.all(
       page
-        .filter(
-          (schedule) =>
-            semesterOfSchedule(
-              { ...schedule, creationTime: schedule._creationTime },
-              current,
-            ) !== current.semester,
-        )
+        .filter((schedule) => {
+          const semester = semesterOfSchedule(
+            { ...schedule, creationTime: schedule._creationTime },
+            history,
+          );
+          return (
+            semester === undefined ||
+            isOlderSemester(semester, current.semester)
+          );
+        })
         .map((schedule) => ctx.db.delete("schedules", schedule._id)),
     );
 
@@ -119,7 +138,7 @@ export const deleteOldSchedules = internalMutation({
       await ctx.scheduler.runAfter(
         0,
         internal.schedules.mutations.deleteOldSchedules,
-        { cursor: continueCursor },
+        { cursor: continueCursor, startedBy },
       );
     }
   },
