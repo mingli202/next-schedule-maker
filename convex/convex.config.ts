@@ -9,6 +9,8 @@ const app = defineApp({
     BACKEND_URL: v.string(),
     /** shared with the backend, authorizes scraping the ratings */
     RATINGS_SCRAPE_SECRET: v.string(),
+    /** Discord webhook new feedback is posted to, unset to not be notified */
+    DISCORD_FEEDBACK_WEBHOOK_URL: v.optional(v.string()),
   },
 });
 

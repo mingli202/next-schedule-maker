@@ -9,6 +9,7 @@
  */
 
 import type * as cors from "../cors.js";
+import type * as feedback_actions from "../feedback/actions.js";
 import type * as feedback_mutations from "../feedback/mutations.js";
 import type * as http from "../http.js";
 import type * as ratings_actions from "../ratings/actions.js";
@@ -36,6 +37,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   cors: typeof cors;
+  "feedback/actions": typeof feedback_actions;
   "feedback/mutations": typeof feedback_mutations;
   http: typeof http;
   "ratings/actions": typeof ratings_actions;

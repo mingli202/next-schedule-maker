@@ -32,6 +32,7 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly BACKEND_URL: string;
   readonly DEV_FIREBASE_PROJECT_ID: string;
+  readonly DISCORD_FEEDBACK_WEBHOOK_URL: string | undefined;
   readonly ENV: "DEV" | "PROD";
   readonly FIREBASE_PROJECT_ID: string;
   readonly RATINGS_SCRAPE_SECRET: string;
