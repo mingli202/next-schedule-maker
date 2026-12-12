@@ -9,21 +9,13 @@ export type OfficialSemesterPeriod = {
 };
 
 /**
- * When schedules started storing their semester (2026-12-12 09:53:55 EST).
- * Schedules saved before then are all for older semesters
- */
-export const SEMESTER_STORED_SINCE = Date.UTC(2026, 11, 12, 14, 53, 55);
-
-/**
  * The semester a saved schedule was made for.
  *
- * Schedules without a semester saved before {@link SEMESTER_STORED_SINCE}
- * are for an older (unknown) semester. Ones saved after it come from clients
- * loaded before the change, and are assumed to be for the official semester
- * at the time they were saved.
+ * Schedules without a semester (saved by clients loaded before schedules
+ * stored it) are assumed to be for the official semester at the time they
+ * were saved.
  *
- * @param history the official uploads since the one that was the latest at
- *                {@link SEMESTER_STORED_SINCE}, oldest first
+ * @param history the official uploads, oldest first
  * @returns undefined when the semester is unknown
  */
 export function semesterOfSchedule(
@@ -32,9 +24,6 @@ export function semesterOfSchedule(
 ): string | undefined {
   if (schedule.semester !== undefined) {
     return schedule.semester;
-  }
-  if (schedule.creationTime < SEMESTER_STORED_SINCE) {
-    return undefined;
   }
 
   let semester: string | undefined;

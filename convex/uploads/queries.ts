@@ -2,10 +2,7 @@ import { query, QueryCtx } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { OfficialUploadData, UploadData, UserUploadData } from "../types";
 import { Doc, Id } from "../_generated/dataModel";
-import {
-  type OfficialSemesterPeriod,
-  SEMESTER_STORED_SINCE,
-} from "../schedules/semester";
+import type { OfficialSemesterPeriod } from "../schedules/semester";
 
 /**
  * Gets the metadata for the uploads of the user, newest first
@@ -56,8 +53,8 @@ export const getPreviousOfficialUploadData = query({
 });
 
 /**
- * The official uploads needed to tell which semester the schedules without
- * one are for, oldest first. See {@link officialSemesterHistory}
+ * The official uploads, oldest first, to tell which semester the schedules
+ * without one are for
  */
 export const getOfficialSemesterHistory = query({
   handler: (ctx): Promise<OfficialSemesterPeriod[]> =>
@@ -65,25 +62,18 @@ export const getOfficialSemesterHistory = query({
 });
 
 /**
- * The official uploads since the one that was the latest when schedules
- * started storing their semester, oldest first
+ * The official uploads, oldest first. There are only a few per semester
  */
 export async function officialSemesterHistory(
   ctx: QueryCtx,
 ): Promise<OfficialSemesterPeriod[]> {
-  const history: OfficialSemesterPeriod[] = [];
-
-  for await (const official of ctx.db.query("officialUploads").order("desc")) {
-    history.push({
+  const officials = await ctx.db.query("officialUploads").collect();
+  return Promise.all(
+    officials.map(async (official) => ({
       semester: (await uploadOf(ctx, official)).semester,
       since: official._creationTime,
-    });
-    if (official._creationTime < SEMESTER_STORED_SINCE) {
-      break;
-    }
-  }
-
-  return history.reverse();
+    })),
+  );
 }
 
 export type CurrentSemester = {

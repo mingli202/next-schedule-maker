@@ -137,8 +137,8 @@ export function useSectionsSemester(): string {
 }
 
 /**
- * The official uploads needed to tell which semester the schedules without
- * one are for, oldest first
+ * The official uploads, oldest first, to tell which semester the schedules
+ * without one are for
  * */
 export function useOfficialSemesterHistory(): OfficialSemesterPeriod[] {
   return useSuspenseQuery(

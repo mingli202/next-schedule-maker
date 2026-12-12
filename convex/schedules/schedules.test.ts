@@ -7,11 +7,7 @@ import schema from "../schema";
 import { modules } from "../test.setup";
 import { DAY } from "../util";
 import { OLD_SCHEDULES_BATCH_SIZE, OLD_SCHEDULES_TTL } from "./mutations";
-import {
-  isOlderSemester,
-  SEMESTER_STORED_SINCE,
-  semesterOfSchedule,
-} from "./semester";
+import { isOlderSemester, semesterOfSchedule } from "./semester";
 
 type T = TestConvex<typeof schema>;
 
@@ -20,7 +16,7 @@ const WINTER = "Winter 2027";
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(SEMESTER_STORED_SINCE);
+  vi.setSystemTime(new Date("2026-08-01T00:00:00Z"));
 });
 
 afterEach(() => {
@@ -74,10 +70,9 @@ async function remainingSchedules(t: T) {
 }
 
 describe("semesterOfSchedule", () => {
-  const winterSince = SEMESTER_STORED_SINCE + DAY;
   const history = [
-    { semester: FALL, since: SEMESTER_STORED_SINCE - DAY },
-    { semester: WINTER, since: winterSince },
+    { semester: FALL, since: 1000 },
+    { semester: WINTER, since: 2000 },
   ];
 
   test("uses the stored semester", () => {
@@ -87,21 +82,13 @@ describe("semesterOfSchedule", () => {
   });
 
   test("legacy schedules are for the official semester when saved", () => {
-    expect(semesterOfSchedule({ creationTime: winterSince }, history)).toBe(
-      WINTER,
-    );
-    expect(semesterOfSchedule({ creationTime: winterSince - 1 }, history)).toBe(
-      FALL,
-    );
+    expect(semesterOfSchedule({ creationTime: 2000 }, history)).toBe(WINTER);
+    expect(semesterOfSchedule({ creationTime: 1999 }, history)).toBe(FALL);
   });
 
-  test("legacy schedules saved before semesters were stored are unknown", () => {
-    expect(
-      semesterOfSchedule({ creationTime: SEMESTER_STORED_SINCE - 1 }, history),
-    ).toBeUndefined();
-    expect(
-      semesterOfSchedule({ creationTime: SEMESTER_STORED_SINCE }, []),
-    ).toBeUndefined();
+  test("legacy schedules saved before any official upload are unknown", () => {
+    expect(semesterOfSchedule({ creationTime: 999 }, history)).toBeUndefined();
+    expect(semesterOfSchedule({ creationTime: 999 }, [])).toBeUndefined();
   });
 });
 
@@ -128,19 +115,22 @@ describe("getOfficialSemesterHistory", () => {
     ).toEqual([]);
   });
 
-  test("starts at the latest official upload before semesters were stored", async () => {
-    vi.setSystemTime(SEMESTER_STORED_SINCE - 2 * DAY);
+  test("lists every official upload, oldest first", async () => {
     const t = setup();
     await officialUpload(t, "SUMMER 2026");
     vi.advanceTimersByTime(DAY);
     await officialUpload(t, FALL);
-    vi.setSystemTime(SEMESTER_STORED_SINCE + DAY);
+    vi.advanceTimersByTime(DAY);
     await officialUpload(t, WINTER);
 
     const history = await t.query(
       api.uploads.queries.getOfficialSemesterHistory,
     );
-    expect(history.map((p) => p.semester)).toEqual([FALL, WINTER]);
+    expect(history.map((p) => p.semester)).toEqual([
+      "SUMMER 2026",
+      FALL,
+      WINTER,
+    ]);
   });
 });
 
@@ -180,14 +170,12 @@ describe("deleteOldSchedules", () => {
     expect(await remainingSchedules(t)).toEqual([winter]);
   });
 
-  test("deletes legacy schedules saved before semesters were stored", async () => {
-    // convex-test keeps creation times increasing, go back before any insert
-    vi.setSystemTime(SEMESTER_STORED_SINCE - DAY);
+  test("deletes legacy schedules saved before any official upload", async () => {
     const t = setup();
     const userId = await seedUser(t);
-    await officialUpload(t, WINTER);
     const before = await schedule(t, userId);
-    vi.setSystemTime(SEMESTER_STORED_SINCE);
+    vi.advanceTimersByTime(DAY);
+    await officialUpload(t, WINTER);
     const after = await schedule(t, userId);
 
     await t.mutation(internal.schedules.mutations.deleteOldSchedules, {});
