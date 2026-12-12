@@ -26,6 +26,8 @@ const schema = defineSchema({
     userId: v.id("users"),
     name: v.string(),
     source: v.string(), // source of data
+    /** missing on schedules saved before schedules stored their semester */
+    semester: v.optional(v.string()),
     sections: v.array(
       v.object({
         sectionId: v.string(),

@@ -2,6 +2,7 @@ import { query, QueryCtx } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { OfficialUploadData, UploadData, UserUploadData } from "../types";
 import { Doc, Id } from "../_generated/dataModel";
+import type { OfficialSemesterPeriod } from "../schedules/semester";
 
 /**
  * Gets the metadata for the uploads of the user, newest first
@@ -50,6 +51,65 @@ export const getPreviousOfficialUploadData = query({
     return previous ? toOfficialUploadData(ctx, previous) : null;
   },
 });
+
+/**
+ * The official uploads, oldest first, to tell which semester the schedules
+ * without one are for
+ */
+export const getOfficialSemesterHistory = query({
+  handler: (ctx): Promise<OfficialSemesterPeriod[]> =>
+    officialSemesterHistory(ctx),
+});
+
+/**
+ * The official uploads, oldest first. There are only a few per semester
+ */
+export async function officialSemesterHistory(
+  ctx: QueryCtx,
+): Promise<OfficialSemesterPeriod[]> {
+  const officials = await ctx.db.query("officialUploads").collect();
+  return Promise.all(
+    officials.map(async (official) => ({
+      semester: (await uploadOf(ctx, official)).semester,
+      since: official._creationTime,
+    })),
+  );
+}
+
+export type CurrentSemester = {
+  semester: string;
+  /** the first official upload of the current run of this semester */
+  startedBy: Id<"officialUploads">;
+};
+
+/**
+ * The semester of the latest official upload and the official upload that
+ * made it the current one, null if there is no official upload
+ */
+export async function currentSemester(
+  ctx: QueryCtx,
+): Promise<CurrentSemester | null> {
+  let current: CurrentSemester | null = null;
+
+  // official uploads are rare, walking back to the semester's first is cheap
+  for await (const official of ctx.db.query("officialUploads").order("desc")) {
+    const { semester } = await uploadOf(ctx, official);
+    if (current && semester !== current.semester) {
+      break;
+    }
+    current = { semester, startedBy: official._id };
+  }
+
+  return current;
+}
+
+async function uploadOf(ctx: QueryCtx, official: Doc<"officialUploads">) {
+  const upload = await ctx.db.get("uploads", official.uploadId);
+  if (!upload) {
+    throw new Error("official upload contains non existing upload id");
+  }
+  return upload;
+}
 
 async function toOfficialUploadData(
   ctx: QueryCtx,

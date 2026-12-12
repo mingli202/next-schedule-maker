@@ -4,7 +4,10 @@ import { useCallback } from "react";
 import { Button, PageLoading } from "src/components";
 import SavedList from "src/components/SavedList";
 import { useSavedSchedule } from "src/hooks";
-import { useSectionsSourceKey } from "src/lib/store/section";
+import {
+  useSectionsSemester,
+  useSectionsSourceKey,
+} from "src/lib/store/section";
 import { CurrentScheduleSectionsLegend } from "./CurrentScheduleSectionsLegend";
 import { LoginIndicator } from "./LoginIndicator";
 
@@ -24,14 +27,16 @@ export default function SavedSchedules() {
     isLoading,
   } = useSavedSchedule();
   const sourceKey = useSectionsSourceKey();
+  const semester = useSectionsSemester();
 
   const handleClick = useCallback(() => {
     setSavedSchedule({
       name: "Untitled",
       source: sourceKey,
+      semester,
       sections: currentSections,
     });
-  }, [currentSections, setSavedSchedule, sourceKey]);
+  }, [currentSections, setSavedSchedule, sourceKey, semester]);
 
   const handleSavedScheduleSelect = useCallback(
     (schedule: SavedSchedule) => {
