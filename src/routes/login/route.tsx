@@ -3,6 +3,7 @@ import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { Image } from "@unpic/react";
 import {
   createUserWithEmailAndPassword,
+  getAdditionalUserInfo,
   signInWithEmailAndPassword,
   signInWithPopup,
 } from "firebase/auth";
@@ -12,7 +13,7 @@ import { useState } from "react";
 import { Button } from "src/components";
 import { Field, FieldGroup, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
-import { useFormState } from "src/hooks";
+import { useCapture, useFormState } from "src/hooks";
 import { getAuth, provider } from "src/integrations/firebase";
 import { cn } from "src/lib/utils";
 
@@ -36,6 +37,7 @@ const auth = getAuth();
 
 function RouteComponent() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const capture = useCapture();
 
   const [isSignup, setIsSignup] = useState(false);
   const [type, setType] = useState<"password" | "text">("text");
@@ -77,6 +79,10 @@ function RouteComponent() {
     if (!user) {
       return "Looks like something went wrong";
     }
+
+    capture(isSignup ? "user_signed_up" : "user_logged_in", {
+      login_method: "email",
+    });
   });
 
   return isLoading ? null : isAuthenticated ? (
@@ -216,7 +222,13 @@ function RouteComponent() {
         <Button
           className="flex items-center gap-2 rounded-full bg-white p-2 text-black opacity-100"
           onClick={async () => {
-            await signInWithPopup(auth, provider);
+            const credential = await signInWithPopup(auth, provider);
+            capture(
+              getAdditionalUserInfo(credential)?.isNewUser
+                ? "user_signed_up"
+                : "user_logged_in",
+              { login_method: "google" },
+            );
           }}
           variant="basic"
         >

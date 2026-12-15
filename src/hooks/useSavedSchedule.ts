@@ -5,11 +5,12 @@ import { useMutation, useQuery } from "convex/react";
 import { semesterOfSchedule } from "convex/schedules/semester";
 import type { SavedSchedule, SavedScheduleInput } from "convex/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useIndexedDb } from "src/hooks";
+import { useCapture, useIndexedDb } from "src/hooks";
 import {
   useOfficialSemesterHistory,
   useSectionsSemester,
 } from "src/lib/store/section";
+import { posthogLogger } from "src/lib/posthog-logger";
 import { IndexedDbKey } from "src/lib/storageKeys";
 import { generateId } from "src/lib/utils";
 import type { IndexedDbRecordWithoutKey } from "src/types/indexedDb";
@@ -96,6 +97,7 @@ function pruneResolvedPendingSchedules(
  * */
 export function useSavedSchedule() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const capture = useCapture();
   const semester = useSectionsSemester();
   const officialSemesterHistory = useOfficialSemesterHistory();
 
@@ -186,6 +188,13 @@ export function useSavedSchedule() {
         return;
       }
 
+      capture("schedule_saved", {
+        source,
+        semester: schedule.semester,
+        section_count: schedule.sections.length,
+        is_authenticated: isAuthenticated,
+      });
+
       if (isAuthenticated) {
         const clientScheduleId = generateId();
 
@@ -225,6 +234,11 @@ export function useSavedSchedule() {
             }));
           })
           .catch(() => {
+            posthogLogger.warn("saving schedule to server failed", {
+              source,
+              semester: schedule.semester,
+              section_count: schedule.sections.length,
+            });
             setPendingSchedules((prev) =>
               prev.filter((s) => s.id !== clientScheduleId),
             );
@@ -251,6 +265,7 @@ export function useSavedSchedule() {
       });
     },
     [
+      capture,
       createSchedule,
       isAuthenticated,
       isLoading,
@@ -264,6 +279,8 @@ export function useSavedSchedule() {
       if (isLoading) {
         return;
       }
+
+      capture("saved_schedule_renamed", { is_authenticated: isAuthenticated });
 
       if (isAuthenticated) {
         if (isPendingOnlyScheduleId(scheduleId)) {
@@ -300,6 +317,7 @@ export function useSavedSchedule() {
       });
     },
     [
+      capture,
       isLoading,
       isAuthenticated,
       isPendingOnlyScheduleId,
@@ -314,6 +332,8 @@ export function useSavedSchedule() {
       if (isLoading) {
         return;
       }
+
+      capture("saved_schedule_deleted", { is_authenticated: isAuthenticated });
 
       if (isAuthenticated) {
         if (isPendingOnlyScheduleId(scheduleId)) {
@@ -341,6 +361,7 @@ export function useSavedSchedule() {
       });
     },
     [
+      capture,
       isAuthenticated,
       isLoading,
       isPendingOnlyScheduleId,

@@ -46,7 +46,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "src/components/ui/tooltip";
-import { useFormState, useUserUploads } from "src/hooks";
+import { useCapture, useFormState, useUserUploads } from "src/hooks";
 import { useAuthFromFirebase } from "src/integrations/ConvexClientProvider";
 import {
   type DataSourceSelection,
@@ -107,6 +107,7 @@ function PdfManagerDialog({
   const userUploads = useUserUploads() ?? [];
   const setSelection = useDataSourceStore((s) => s.setSelection);
   const deleteUserUpload = useMutation(api.uploads.mutations.deleteUserUpload);
+  const capture = useCapture();
 
   const [comparison, setComparison] = useState<{
     from: SectionsSource;
@@ -134,6 +135,11 @@ function PdfManagerDialog({
       return;
     }
 
+    capture("data_source_changed", {
+      source_type: next.type,
+      from_semester: current?.semester,
+      to_semester: nextSource.semester,
+    });
     setSelection(next);
     setOpen(false);
     if (current) {
@@ -309,6 +315,7 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
   const [updateRatings, setUpdateRatings] = useState(false);
   const [commentsText, setCommentsText] = useState("");
   const { fetchAccessToken } = useAuthFromFirebase();
+  const capture = useCapture();
 
   const {
     msg: res,
@@ -372,6 +379,12 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
     if (!parsed.success) {
       return { type: "error", msg: "Unexpected server response" } as const;
     }
+
+    capture("pdf_uploaded", {
+      is_official: parsed.data.type !== "user",
+      update_ratings: updateRatings,
+      file_size_kb: Math.round(file.size / 1024),
+    });
 
     clearFile();
     setCommentsText("");

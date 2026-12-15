@@ -1,11 +1,13 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
+import { useCapture } from "src/hooks/useCapture";
 import { getNextAvailableColorIndex } from "src/lib/colors";
 import isValidAdditionToSchedule from "src/lib/schedule/isValidAdditionToSchedule";
 import { useSectionStore } from "src/lib/store/section";
 
 export function useSectionInSearchHelper(sectionId: string) {
   const navigate = useNavigate({ from: "/editor" });
+  const capture = useCapture();
 
   const savedSections = useSearch({
     from: "/editor",
@@ -42,6 +44,11 @@ export function useSectionInSearchHelper(sectionId: string) {
     }
 
     if (canAddSection()) {
+      capture("section_added", {
+        section_id: section.id,
+        course_code: section.code,
+        section_count: savedSections.length + 1,
+      });
       navigate({
         to: ".",
         search: (prev) => ({
@@ -58,9 +65,13 @@ export function useSectionInSearchHelper(sectionId: string) {
         }),
       });
     }
-  }, [section, navigate, canAddSection]);
+  }, [section, navigate, canAddSection, capture, savedSections.length]);
 
   const removeSection = useCallback(() => {
+    capture("section_removed", {
+      section_id: sectionId,
+      section_count: savedSections.length - 1,
+    });
     navigate({
       to: ".",
       search: (prev) => ({
@@ -70,7 +81,7 @@ export function useSectionInSearchHelper(sectionId: string) {
         ),
       }),
     });
-  }, [sectionId, navigate]);
+  }, [sectionId, navigate, capture, savedSections.length]);
 
   return {
     addSection,

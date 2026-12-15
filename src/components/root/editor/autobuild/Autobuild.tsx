@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Checkbox } from "src/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
-import { useSessionStorage } from "src/hooks";
+import { useCapture, useSessionStorage } from "src/hooks";
+import { posthogLogger } from "src/lib/posthog-logger";
 import { SessionStorageKey } from "src/lib/storageKeys";
 import {
   clearGeneratedSchedulesCache,
@@ -41,6 +42,7 @@ type BuildingState =
 function Autobuild() {
   const initialScroll = useRef<number>(0);
   const schedulesCacheKeyRef = useRef<string | null>(null);
+  const capture = useCapture();
 
   const [buildingState, setBuildingState] = useState<BuildingState>({
     type: "initial-load",
@@ -152,6 +154,13 @@ function Autobuild() {
     const abortController = new AbortController();
 
     const unsub = onWorkerMessage("generate", (e) => {
+      capture("autobuild_schedules_generated", {
+        schedule_count: e.schedules.length,
+      });
+      posthogLogger.info("autobuild generation finished", {
+        schedule_count: e.schedules.length,
+      });
+
       const previousSchedulesCacheKey = schedulesCacheKeyRef.current;
       const nextSchedulesCacheKey = createGeneratedSchedulesCacheKey();
 
@@ -191,7 +200,7 @@ function Autobuild() {
       abortController.abort();
       unsub();
     };
-  }, [setCacheMetadata]);
+  }, [setCacheMetadata, capture]);
 
   return (
     <div className="relative box-border flex h-full w-full flex-col items-center gap-2 overflow-x-hidden overflow-y-auto p-2">
@@ -300,6 +309,13 @@ function Autobuild() {
                   variant="special"
                   className="w-fit"
                   onClick={() => {
+                    capture("autobuild_generate_clicked", {
+                      course_count: options.codes.length,
+                      use_current: options.useCurrent,
+                      days_off_count: options.dayOff.length,
+                      time_start: options.time[0],
+                      time_end: options.time[1],
+                    });
                     setBuildingState({ type: "building" });
                     makeGeneration();
                   }}

@@ -16,7 +16,7 @@ import {
 import { Input } from "src/components/ui/input";
 import { Label } from "src/components/ui/label";
 import { Textarea } from "src/components/ui/textarea";
-import { useFormState } from "src/hooks";
+import { useCapture, useFormState } from "src/hooks";
 
 const MAX_FEEDBACK_LENGTH = 3000;
 
@@ -24,6 +24,7 @@ export function FeedbackDialog() {
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
 
   const submitFeedback = useMutation(api.feedback.mutations.submitFeedback);
+  const capture = useCapture();
 
   const ref = useRef<HTMLFormElement>(null);
 
@@ -62,6 +63,10 @@ export function FeedbackDialog() {
       await submitFeedback({
         feedback: trimmedFeedback,
         contactInfo,
+      });
+      capture("feedback_submitted", {
+        has_contact_info: Boolean(contactInfo?.trim()),
+        feedback_length: trimmedFeedback.length,
       });
       setIsSent(true);
       e.target.reset();

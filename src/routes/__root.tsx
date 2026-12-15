@@ -6,6 +6,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
+import { PostHogProvider } from "@posthog/react";
 import { api } from "convex/_generated/api";
 import { useEffect } from "react";
 import { useDataSourceSync } from "src/hooks";
@@ -129,6 +130,20 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   shellComponent: RootDocument,
 });
 
+const rawPosthogToken = import.meta.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN;
+const posthogToken =
+  typeof rawPosthogToken === "string" && rawPosthogToken.trim()
+    ? rawPosthogToken.trim()
+    : undefined;
+const posthogHost = import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.trim();
+
+// Only emit the browser console error on the client in development when the token is unconfigured.
+if (typeof window !== "undefined" && !posthogToken && import.meta.env.DEV) {
+  console.error(
+    "VITE_PUBLIC_POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once VITE_PUBLIC_POSTHOG_PROJECT_TOKEN is configured",
+  );
+}
+
 function RootDocument({ children }: { children: React.ReactNode }) {
   useDataSourceSync();
   const data = useSectionStore();
@@ -140,24 +155,52 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const app = (
+    <>
+      {children}
+      <TanStackDevtools
+        config={{
+          position: "bottom-right",
+        }}
+        plugins={[
+          {
+            name: "Tanstack Router",
+            render: <TanStackRouterDevtoolsPanel />,
+          },
+        ]}
+      />
+    </>
+  );
+
   return (
     <html lang="en">
       <head>
         <HeadContent />
       </head>
       <body className="dark font-body h-screen w-screen overflow-x-hidden text-sm antialiased md:text-base">
-        {children}
-        <TanStackDevtools
-          config={{
-            position: "bottom-right",
-          }}
-          plugins={[
-            {
-              name: "Tanstack Router",
-              render: <TanStackRouterDevtoolsPanel />,
-            },
-          ]}
-        />
+        {/* Skip PostHogProvider when the project token is missing instead of passing an empty or placeholder apiKey. */}
+        {posthogToken ? (
+          <PostHogProvider
+            apiKey={posthogToken}
+            options={{
+              ...(posthogHost ? { api_host: posthogHost } : {}),
+              ui_host: posthogHost?.includes("eu.")
+                ? "https://eu.posthog.com"
+                : "https://us.posthog.com",
+              defaults: "2026-08-30",
+              capture_exceptions: true,
+              logs: {
+                serviceName: "jac-schedule-builder-web",
+                environment: import.meta.env.DEV ? "development" : "production",
+              },
+              debug: import.meta.env.DEV,
+            }}
+          >
+            {app}
+          </PostHogProvider>
+        ) : (
+          app
+        )}
         <Scripts />
       </body>
     </html>

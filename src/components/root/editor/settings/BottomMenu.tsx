@@ -1,11 +1,13 @@
 import { Link, useSearch } from "@tanstack/react-router";
 import { Download } from "lucide-react";
 import { Button } from "src/components";
+import { useCapture } from "src/hooks";
 import download from "src/lib/download";
 import { useSectionStore } from "src/lib/store/section";
 
 export function BottomMenu() {
   const { sectionsById } = useSectionStore();
+  const capture = useCapture();
   const sections = useSearch({
     from: "/editor/settings",
     select: (s) => s.sections,
@@ -25,6 +27,10 @@ export function BottomMenu() {
 
       <Button
         onClick={() => {
+          capture("schedule_exported", {
+            format: "xlsx",
+            section_count: sections.length,
+          });
           download(sections, sectionsById);
         }}
         variant="basic"
