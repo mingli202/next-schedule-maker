@@ -167,7 +167,7 @@ function PdfManagerDialog({
     if (!window.confirm(`Delete ${current.displayName}?`)) {
       return;
     }
-    capture("uploaded_pdf_deleted");
+    // the server captures user_upload_deleted once it succeeded
     await deleteUserUpload({
       userUploadId: current.id as Id<"userUploads">,
     });

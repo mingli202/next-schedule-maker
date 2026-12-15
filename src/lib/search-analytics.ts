@@ -78,7 +78,9 @@ export function onSearchResults(
     pending = null;
   }
 
+  // the search was cleared, searching the same again is a new search
   if (isEmptySearch(snapshot)) {
+    current = null;
     return;
   }
 

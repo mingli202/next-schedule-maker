@@ -23,6 +23,9 @@ import { onWorkerMessage, postWorkerMessage } from "src/lib/store/worker";
 import { cn } from "src/lib/utils";
 import type { Section } from "src/types/generated";
 
+/** ids of the searches sent to the worker, unique across mounts */
+let searchRequestCount = 0;
+
 export function SearchResult() {
   const search = useSearch({
     from: "/editor/search",
@@ -57,20 +60,31 @@ export function SearchResult() {
 
   const capture = useCapture();
   // read by the worker message handler, which is only attached once
-  const analyticsRef = useRef({ search, isLiveSearch, capture });
-  analyticsRef.current = { search, isLiveSearch, capture };
+  const analyticsRef = useRef({ isLiveSearch, capture });
+  analyticsRef.current = { isLiveSearch, capture };
+  /** the latest search sent to the worker, older responses are stale */
+  const latestRequest = useRef<{
+    id: number;
+    search: typeof search;
+    isLiveSearch: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const unsub = onWorkerMessage("search", (e) => {
+      const request = latestRequest.current;
+      // a newer search was sent, its response follows
+      if (e.requestId !== request?.id) {
+        return;
+      }
+
       isFirstLoading.current = false;
       setResults(e.sections);
 
-      const { search, isLiveSearch, capture } = analyticsRef.current;
-      onSearchResults(capture, {
-        search,
+      onSearchResults(analyticsRef.current.capture, {
+        search: request.search,
         queryMatches: e.queryMatches,
         resultCount: e.sections.length,
-        isLiveSearch,
+        isLiveSearch: request.isLiveSearch,
       });
     });
 
@@ -85,8 +99,15 @@ export function SearchResult() {
   }, []);
 
   useEffect(() => {
+    const id = ++searchRequestCount;
+    latestRequest.current = {
+      id,
+      search,
+      isLiveSearch: analyticsRef.current.isLiveSearch,
+    };
     postWorkerMessage({
       type: "search",
+      requestId: id,
       search: {
         ...search,
         sections: search.excludeInvalid ? search.sections : undefined,

@@ -33,6 +33,7 @@ function messageHandler(
       if (!sectionStore) {
         return {
           type: data.type,
+          requestId: data.requestId,
           sections: [],
           queryMatches: [],
         };
@@ -45,6 +46,7 @@ function messageHandler(
 
       return {
         type: data.type,
+        requestId: data.requestId,
         sections,
         queryMatches,
       };

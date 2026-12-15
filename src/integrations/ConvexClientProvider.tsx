@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import { ConvexProviderWithAuth, type ConvexReactClient } from "convex/react";
 import { getAuth } from "firebase/auth";
 import posthog from "posthog-js";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 import { useAuthState } from "react-firebase-hooks/auth";
 import { app } from "src/integrations/firebase";
 
@@ -60,28 +60,23 @@ function CreateUserOnLoad({ children }: { children: ReactNode }) {
   // Sync PostHog identity with the Firebase auth state (an external system).
   // This sits above PostHogProvider in the tree, so use the posthog-js singleton
   // the provider initialises, and skip when it is not loaded (token missing).
-  const identifiedUid = useRef<string | null>(null);
+  // PostHog keeps the identified user in storage across page loads, so decide
+  // from its state: a session can end without a sign out on this page.
   const uid = user?.uid;
-  const email = user?.email;
-  const displayName = user?.displayName;
   const signedOut = user === null;
   useEffect(() => {
     if (!posthog.__loaded) return;
     if (uid) {
-      if (identifiedUid.current && identifiedUid.current !== uid) {
+      if (posthog._isIdentified() && posthog.get_distinct_id() !== uid) {
         posthog.reset();
       }
-      posthog.identify(uid, {
-        ...(email ? { email } : {}),
-        ...(displayName ? { name: displayName } : {}),
-      });
-      identifiedUid.current = uid;
-    } else if (signedOut && identifiedUid.current) {
+      // the uid only, no email or name: never send PII to PostHog
+      posthog.identify(uid);
+    } else if (signedOut && posthog._isIdentified()) {
       // Logged out: leave the identified session so the next user starts clean.
       posthog.reset();
-      identifiedUid.current = null;
     }
-  }, [uid, email, displayName, signedOut]);
+  }, [uid, signedOut]);
 
   return children;
 }

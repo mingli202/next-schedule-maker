@@ -465,6 +465,22 @@ given("a query with a keyword for each rule", () => {
   });
 });
 
+given("a query with code or domain keywords absent from the catalog", () => {
+  when("searchSections is called", () => {
+    then("it should not keep those keywords", () => {
+      const { queryMatches } = searchSections(store, {
+        q: "JOHN SMITH, CS MATH, 514-555-12",
+        sections: undefined,
+      });
+      expect(queryMatches).toEqual([
+        { rule: "domain" },
+        { rule: "domain", keyword: "CS MATH" },
+        { rule: "code" },
+      ]);
+    });
+  });
+});
+
 given("search params without a query", () => {
   when("searchSections is called", () => {
     then("it should match no query keyword", () => {

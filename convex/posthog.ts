@@ -4,9 +4,10 @@ import { env } from "./_generated/server";
 
 const isConfigured = Boolean(env.POSTHOG_PROJECT_TOKEN?.trim());
 
-if (!isConfigured && env.ENV !== "PROD") {
-  console.warn(
-    "POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once POSTHOG_PROJECT_TOKEN is configured",
+// dev deployments leave it unset on purpose, only production loses real data
+if (!isConfigured && env.ENV === "PROD") {
+  console.error(
+    "POSTHOG_PROJECT_TOKEN is not set, server-side analytics are off and every event is dropped. Set it with `bunx convex env set POSTHOG_PROJECT_TOKEN <token> --prod`",
   );
 }
 

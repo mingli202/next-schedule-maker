@@ -38,7 +38,6 @@
     "lucide-react": "^0.575.0",
     "nitro": "npm:nitro-nightly@v3.0.260603-beta",
     "posthog-js": "^1.458.9",
-    "posthog-node": "6",
     "radix-ui": "^1.8.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

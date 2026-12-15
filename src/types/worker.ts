@@ -24,6 +24,8 @@ export type WorkerMessage =
     }
   | {
       type: "search";
+      /** echoed back in the response to match it to its request */
+      requestId: number;
       search: SearchSectionParams & { sections: SavedSection[] | undefined };
     }
   | {
@@ -43,6 +45,7 @@ export type WorkerResponse =
     }
   | {
       type: "search";
+      requestId: number;
       sections: Section[];
       /** how each keyword of the general query was matched */
       queryMatches: QueryKeywordMatch[];

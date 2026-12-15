@@ -200,14 +200,16 @@ export function useSavedSchedule() {
         return;
       }
 
-      capture("schedule_saved", {
-        source,
-        semester: schedule.semester,
-        section_count: schedule.sections.length,
-        is_authenticated: isAuthenticated,
-        storage,
-        ...analytics,
-      });
+      // captured once saved, a failed cloud save is not a save
+      const captureSaved = () =>
+        capture("schedule_saved", {
+          source,
+          semester: schedule.semester,
+          section_count: schedule.sections.length,
+          is_authenticated: isAuthenticated,
+          storage,
+          ...analytics,
+        });
 
       if (isAuthenticated) {
         const clientScheduleId = generateId();
@@ -230,6 +232,8 @@ export function useSavedSchedule() {
               );
               return;
             }
+
+            captureSaved();
 
             if (pendingDeleteOnCreateRef.current.has(clientScheduleId)) {
               pendingDeleteOnCreateRef.current.delete(clientScheduleId);
@@ -278,6 +282,7 @@ export function useSavedSchedule() {
           ],
         } satisfies IndexedDbRecordWithoutKey<"saved-schedules-store">;
       });
+      captureSaved();
     },
     [
       capture,

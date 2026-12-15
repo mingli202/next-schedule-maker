@@ -225,16 +225,36 @@ export type QueryRule =
   | "professor"
   | "title";
 
-/**
- * Rules whose keywords are catalog terms (e.g. 603-200, ENGLISH), never free
- * text or a person's name, so the keyword itself can be sent to analytics
- * */
-const catalogRules: ReadonlySet<QueryRule> = new Set(["code", "domain"]);
-
 export type QueryKeywordMatch = {
   rule: QueryRule;
-  /** the keyword itself, only for {@link catalogRules} */
+  /**
+   * the keyword itself, only when it is a catalog term (e.g. 603-200,
+   * ENGLISH), see {@link isCatalogTerm}. Never free text or a person's name, so
+   * it can be sent to analytics
+   */
   keyword?: string;
+};
+
+/**
+ * Whether the keyword, matched as a code or a domain, names something in the
+ * catalog. Only those rules are catalog terms, and their patterns also match
+ * other text, e.g. a prof's name typed in capitals is matched as a domain
+ * */
+const isCatalogTerm = (
+  rule: QueryRule,
+  keyword: string,
+  catalog: () => Iter<Section>,
+) => {
+  if (rule !== "code" && rule !== "domain") return false;
+
+  const words = keyword.split(" ").filter((word) => word !== "");
+  return words.every((word) =>
+    catalog().any((section) =>
+      rule === "code"
+        ? includes(section.code, word)
+        : startsWith(section.domain, word),
+    ),
+  );
 };
 
 /**
@@ -282,6 +302,8 @@ const filterByQuery = (
   iter: Iter<Section>,
   q: string,
   professors: string[],
+  /** every section, to tell catalog terms apart */
+  catalog: () => Iter<Section>,
 ) => {
   const keywords = q.split(/, */);
   let tmp = iter;
@@ -290,10 +312,11 @@ const filterByQuery = (
   for (const keyword of keywords) {
     const rule = queryRuleOf(keyword, professors);
 
-    if (keyword.trim() !== "") {
+    const trimmed = keyword.trim();
+    if (trimmed !== "") {
       matches.push(
-        catalogRules.has(rule)
-          ? { rule, keyword: keyword.trim().toUpperCase() }
+        isCatalogTerm(rule, trimmed, catalog)
+          ? { rule, keyword: trimmed.toUpperCase() }
           : { rule },
       );
     }
@@ -443,6 +466,7 @@ export function searchSections(
       iter,
       q,
       Array.from(sectionStore.professors),
+      () => Iter.from(sectionStore.sectionsById.values()),
     ));
   }
 

@@ -162,18 +162,23 @@ function ACodeForm(props: ACodeFormProps) {
   const { sectionsById } = useSectionStore();
   const capture = useCapture();
   // range inputs change per keystroke, capture once the user stopped editing
-  const pendingConstraint = useRef<"teacher" | "rating" | "score" | null>(null);
-  const flushConstraint = useDebounce(() => {
-    if (pendingConstraint.current === null) return;
-    capture("autobuild_constraint_set", {
-      constraint: pendingConstraint.current,
-      course_code: code.code,
-    });
-    pendingConstraint.current = null;
-  }, 500);
+  const pendingConstraints = useRef(new Set<"teacher" | "rating" | "score">());
+  const capturePendingConstraints = useCallback(() => {
+    for (const constraint of pendingConstraints.current) {
+      capture("autobuild_constraint_set", {
+        constraint,
+        course_code: code.code,
+      });
+    }
+    pendingConstraints.current.clear();
+  }, [capture, code.code]);
+  const flushConstraint = useDebounce(capturePendingConstraints, 500);
+  // the debounce is cancelled on unmount, e.g. removing the course or
+  // generating right after setting a constraint, which still counts
+  useEffect(() => capturePendingConstraints, [capturePendingConstraints]);
   const captureConstraintSet = useCallback(
     (constraint: "teacher" | "rating" | "score") => {
-      pendingConstraint.current = constraint;
+      pendingConstraints.current.add(constraint);
       flushConstraint();
     },
     [flushConstraint],

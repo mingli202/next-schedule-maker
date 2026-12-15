@@ -33,6 +33,18 @@ function json(body: unknown, status: number) {
   return Response.json(body, { status, headers: corsHeaders });
 }
 
+/** Why an upload was rejected, for analytics */
+type RejectReason =
+  | "unauthenticated"
+  | "forbidden"
+  | "invalid_request"
+  | "too_large"
+  | "not_a_schedule"
+  | "parse_failed"
+  | "ratings_update_failed"
+  | "already_official"
+  | "quota_exceeded";
+
 /** What happened to an upload, for analytics. Filled in by {@link handleUpload} */
 type UploadOutcome = {
   isOfficial?: boolean;
@@ -40,66 +52,56 @@ type UploadOutcome = {
   /** the pdf was already parsed, its stored sections were reused */
   reusedExisting?: boolean;
   sectionCount?: number;
+  /** set by every rejection, an unexpected error has none */
+  rejectReason?: RejectReason;
 };
 
 export const postUpload = httpAction(async (ctx, req) => {
-  const identity = await ctx.auth.getUserIdentity();
   const outcome: UploadOutcome = {};
+  let distinctId: string | undefined;
 
   let res: Response;
   try {
+    // throws when the token can not be verified, answer with a 500 with cors
+    distinctId = (await ctx.auth.getUserIdentity())?.subject;
     res = await handleUpload(ctx, req, outcome);
   } catch (e) {
     console.error(e);
-    await posthog.captureException(ctx, {
-      error: e,
-      distinctId: identity?.subject,
-    });
+    await safely(() => posthog.captureException(ctx, { error: e, distinctId }));
     res = json({ error: "Internal error" }, 500);
   }
 
   // unauthenticated requests have no person to attribute the upload to
-  if (identity) {
-    await posthog.capture(ctx, {
-      distinctId: identity.subject,
-      event: res.ok ? "pdf_upload_processed" : "pdf_upload_rejected",
-      properties: {
-        is_official: outcome.isOfficial,
-        update_ratings: outcome.updateRatings,
-        reused_existing: outcome.reusedExisting,
-        section_count: outcome.sectionCount,
-        ...(res.ok
-          ? {}
-          : { status: res.status, reject_reason: rejectReason(res.status) }),
-      },
-    });
+  if (distinctId) {
+    await safely(() =>
+      posthog.capture(ctx, {
+        distinctId,
+        event: res.ok ? "pdf_upload_processed" : "pdf_upload_rejected",
+        properties: {
+          is_official: outcome.isOfficial,
+          update_ratings: outcome.updateRatings,
+          reused_existing: outcome.reusedExisting,
+          section_count: outcome.sectionCount,
+          ...(res.ok
+            ? {}
+            : {
+                status: res.status,
+                reject_reason: outcome.rejectReason ?? "internal_error",
+              }),
+        },
+      }),
+    );
   }
 
   return res;
 });
 
-/**
- * A short reason for an upload rejected with the given status, see the
- * responses of {@link handleUpload}
- */
-function rejectReason(status: number) {
-  switch (status) {
-    case 400:
-      return "invalid_request";
-    case 401:
-      return "unauthenticated";
-    case 403:
-      return "forbidden";
-    case 409:
-      return "already_official";
-    case 413:
-      return "too_large";
-    case 429:
-      return "quota_exceeded";
-    case 502:
-      return "parse_failed";
-    default:
-      return "internal_error";
+/** Runs an analytics call, its failure must never change the response */
+async function safely(capture: () => Promise<unknown>) {
+  try {
+    await capture();
+  } catch (e) {
+    console.error("posthog capture failed", e);
   }
 }
 
@@ -108,43 +110,48 @@ async function handleUpload(
   req: Request,
   outcome: UploadOutcome,
 ): Promise<Response> {
+  const reject = (reason: RejectReason, error: string, status: number) => {
+    outcome.rejectReason = reason;
+    return json({ error }, status);
+  };
+
   if (!(await ctx.auth.getUserIdentity())) {
-    return json({ error: "Log in to upload a pdf" }, 401);
+    return reject("unauthenticated", "Log in to upload a pdf", 401);
   }
 
   const user = await ctx.runQuery(internal.user.queries.getCurrentUser);
   if (!user) {
-    return json({ error: "User not found" }, 403);
+    return reject("forbidden", "User not found", 403);
   }
 
   // TODO: let regular users upload their own pdfs
   if (user.role !== "admin") {
-    return json({ error: "Only admins can upload pdfs" }, 403);
+    return reject("forbidden", "Only admins can upload pdfs", 403);
   }
 
   const contentLength = Number(req.headers.get("content-length"));
   if (contentLength > MAX_REQUEST_SIZE) {
-    return json({ error: "The pdf is too large" }, 413);
+    return reject("too_large", "The pdf is too large", 413);
   }
 
   const formData = await req.formData();
   const file = formData.get("file");
 
   if (!(file instanceof File)) {
-    return json({ error: "No file uploaded" }, 400);
+    return reject("invalid_request", "No file uploaded", 400);
   }
 
   if (file.type !== "application/pdf") {
-    return json({ error: "File is not a pdf" }, 400);
+    return reject("invalid_request", "File is not a pdf", 400);
   }
 
   if (file.size > MAX_PDF_SIZE) {
-    return json({ error: "The pdf is too large" }, 413);
+    return reject("too_large", "The pdf is too large", 413);
   }
 
   const official = parseOfficialMetaData(formData.get("official"));
   if (official === "invalid") {
-    return json({ error: "Invalid official metadata" }, 400);
+    return reject("invalid_request", "Invalid official metadata", 400);
   }
 
   // re-scraping the ratings sends a request per prof, keep it opt in
@@ -165,8 +172,10 @@ async function handleUpload(
       reference,
     );
     if (result.type !== "missing") {
-      outcome.reusedExisting = true;
-      return toResponse(result);
+      // a rejected upload reused nothing
+      outcome.reusedExisting =
+        result.type === "user" || result.type === "official";
+      return toResponse(result, outcome);
     }
   }
 
@@ -174,7 +183,12 @@ async function handleUpload(
   // its stored sections are rebuilt with the fresh ratings
   const parsed = await parsePdf(file);
   if (!parsed.ok) {
-    return json({ error: parsed.error }, parsed.status);
+    // the backend answers 400 for a pdf that is not a schedule
+    return reject(
+      parsed.status === 400 ? "not_a_schedule" : "parse_failed",
+      parsed.error,
+      parsed.status,
+    );
   }
 
   const { sectionsById } = parsed.parsed;
@@ -189,7 +203,11 @@ async function handleUpload(
     // only this pdf's profs hold up the upload, the other known profs are
     // refreshed in the background
     if (!(await scrapeIntoTable(ctx, profs, ratings))) {
-      return json({ error: "Failed to update the ratings" }, 502);
+      return reject(
+        "ratings_update_failed",
+        "Failed to update the ratings",
+        502,
+      );
     }
     await ctx.scheduler.runAfter(
       0,
@@ -223,10 +241,13 @@ async function handleUpload(
     }
   }
 
-  return toResponse(result);
+  return toResponse(result, outcome);
 }
 
-function toResponse(result: AddUploadReferenceResult): Response {
+function toResponse(
+  result: AddUploadReferenceResult,
+  outcome: UploadOutcome,
+): Response {
   switch (result.type) {
     case "user":
       return json({ type: "user", userUploadId: result.userUploadId }, 200);
@@ -236,11 +257,13 @@ function toResponse(result: AddUploadReferenceResult): Response {
         200,
       );
     case "alreadyOfficial":
+      outcome.rejectReason = "already_official";
       return json(
         { error: "This pdf is already the latest official upload" },
         409,
       );
     case "quotaExceeded":
+      outcome.rejectReason = "quota_exceeded";
       return json(
         { error: "You have too many uploads, delete some to upload more" },
         429,
