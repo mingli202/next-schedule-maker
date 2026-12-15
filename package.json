@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@convex-dev/react-query": "^0.1.0",
+    "@posthog/convex": "2",
     "@posthog/react": "1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-devtools": "^0.10.15",
