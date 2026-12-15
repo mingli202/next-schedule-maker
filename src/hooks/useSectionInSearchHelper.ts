@@ -3,9 +3,18 @@ import { useCallback, useMemo } from "react";
 import { useCapture } from "src/hooks/useCapture";
 import { getNextAvailableColorIndex } from "src/lib/colors";
 import isValidAdditionToSchedule from "src/lib/schedule/isValidAdditionToSchedule";
+import { searchOfAddedSection } from "src/lib/search-analytics";
 import { useSectionStore } from "src/lib/store/section";
 
-export function useSectionInSearchHelper(sectionId: string) {
+type Options = {
+  /** 1-based position of the section in the search results, for analytics */
+  resultPosition?: number;
+};
+
+export function useSectionInSearchHelper(
+  sectionId: string,
+  { resultPosition }: Options = {},
+) {
   const navigate = useNavigate({ from: "/editor" });
   const capture = useCapture();
 
@@ -48,6 +57,9 @@ export function useSectionInSearchHelper(sectionId: string) {
         section_id: section.id,
         course_code: section.code,
         section_count: savedSections.length + 1,
+        origin: "search",
+        result_position: resultPosition,
+        ...searchOfAddedSection(),
       });
       navigate({
         to: ".",
@@ -65,12 +77,20 @@ export function useSectionInSearchHelper(sectionId: string) {
         }),
       });
     }
-  }, [section, navigate, canAddSection, capture, savedSections.length]);
+  }, [
+    section,
+    navigate,
+    canAddSection,
+    capture,
+    savedSections.length,
+    resultPosition,
+  ]);
 
   const removeSection = useCallback(() => {
     capture("section_removed", {
       section_id: sectionId,
       section_count: savedSections.length - 1,
+      origin: "search",
     });
     navigate({
       to: ".",

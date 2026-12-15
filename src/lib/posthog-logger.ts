@@ -38,3 +38,24 @@ export const posthogLogger = {
   error: (message: string, attributes?: LogAttributes) =>
     send("error", message, attributes),
 };
+
+/**
+ * Sends a handled error to PostHog Error Tracking. Does nothing until
+ * posthog-js is initialised. Never pass user data in the properties.
+ * */
+export function captureClientException(
+  error: unknown,
+  properties?: LogAttributes,
+) {
+  if (!isPostHogConfigured || typeof window === "undefined") {
+    return;
+  }
+
+  try {
+    if (posthog.__loaded) {
+      posthog.captureException(error, properties);
+    }
+  } catch {
+    // ignore error delivery failures
+  }
+}

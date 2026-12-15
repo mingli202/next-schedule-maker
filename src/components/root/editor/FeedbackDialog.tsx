@@ -17,6 +17,7 @@ import { Input } from "src/components/ui/input";
 import { Label } from "src/components/ui/label";
 import { Textarea } from "src/components/ui/textarea";
 import { useCapture, useFormState } from "src/hooks";
+import { captureClientException } from "src/lib/posthog-logger";
 
 const MAX_FEEDBACK_LENGTH = 3000;
 
@@ -71,7 +72,8 @@ export function FeedbackDialog() {
       setIsSent(true);
       e.target.reset();
       setCharsRemaining(MAX_FEEDBACK_LENGTH);
-    } catch {
+    } catch (error) {
+      captureClientException(error, { action: "submit_feedback" });
       return "Failed to send feedback. Please try again.";
     }
   });

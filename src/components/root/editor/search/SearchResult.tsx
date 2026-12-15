@@ -17,7 +17,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import Button from "src/components/Button";
 import SectionCard from "src/components/SectionCard";
-import { useSectionInSearchHelper } from "src/hooks";
+import { useCapture, useSectionInSearchHelper } from "src/hooks";
+import { flushSearch, onSearchResults } from "src/lib/search-analytics";
 import { onWorkerMessage, postWorkerMessage } from "src/lib/store/worker";
 import { cn } from "src/lib/utils";
 import type { Section } from "src/types/generated";
@@ -46,17 +47,40 @@ export function SearchResult() {
     }),
   });
 
+  const isLiveSearch = useSearch({
+    from: "/editor/search",
+    select: (search) => search.activeSearch === true,
+  });
+
   const [results, setResults] = useState<Section[]>([]);
   const isFirstLoading = useRef(true);
+
+  const capture = useCapture();
+  // read by the worker message handler, which is only attached once
+  const analyticsRef = useRef({ search, isLiveSearch, capture });
+  analyticsRef.current = { search, isLiveSearch, capture };
 
   useEffect(() => {
     const unsub = onWorkerMessage("search", (e) => {
       isFirstLoading.current = false;
       setResults(e.sections);
+
+      const { search, isLiveSearch, capture } = analyticsRef.current;
+      onSearchResults(capture, {
+        search,
+        queryMatches: e.queryMatches,
+        resultCount: e.sections.length,
+        isLiveSearch,
+      });
     });
+
+    // capture the last search when leaving the page or closing the tab
+    window.addEventListener("pagehide", flushSearch);
 
     return () => {
       unsub();
+      window.removeEventListener("pagehide", flushSearch);
+      flushSearch();
     };
   }, []);
 
@@ -186,7 +210,12 @@ const MemoizedSectionCard = memo(
       <div className={cn(index !== 0 && "pt-2")}>
         <SectionCard
           section={section}
-          footer={<SectionCardFooter sectionId={section.id} />}
+          footer={
+            <SectionCardFooter
+              sectionId={section.id}
+              resultPosition={index + 1}
+            />
+          }
           onMouseOver={onMouseOver}
           onMouseLeave={onMouseLeave}
         />
@@ -249,35 +278,46 @@ const Result = memo(
     ),
 );
 
-const SectionCardFooter = memo((props: { sectionId: string }) => {
-  const { sectionId } = props;
+const SectionCardFooter = memo(
+  (props: { sectionId: string; resultPosition: number }) => {
+    const { sectionId, resultPosition } = props;
 
-  const { addSection, canAddSection, isSectionIncluded, removeSection } =
-    useSectionInSearchHelper(sectionId);
+    const { addSection, canAddSection, isSectionIncluded, removeSection } =
+      useSectionInSearchHelper(sectionId, { resultPosition });
 
-  return (
-    <div className="flex w-full justify-end">
-      <Link
-        to="."
-        search={(prev) => ({
-          ...prev,
-          previewSectionId:
-            prev.previewSectionId === undefined ? sectionId : undefined,
-        })}
-      >
-        <Button variant="basic" title="toggle preview">
-          <Eye className="h-5" />
-        </Button>
-      </Link>
-      {canAddSection() ? (
-        <Button variant="basic" onClick={addSection} title="add">
-          <Plus className="h-5" />
-        </Button>
-      ) : isSectionIncluded() ? (
-        <Button variant="basic" onClick={removeSection} title="remove">
-          <Minus className="h-5" />
-        </Button>
-      ) : null}
-    </div>
-  );
-});
+    const capture = useCapture();
+    const isPreviewEnabled = useSearch({
+      from: "/editor/search",
+      select: (search) => search.previewSectionId !== undefined,
+    });
+
+    return (
+      <div className="flex w-full justify-end">
+        <Link
+          to="."
+          search={(prev) => ({
+            ...prev,
+            previewSectionId:
+              prev.previewSectionId === undefined ? sectionId : undefined,
+          })}
+          onClick={() =>
+            capture("section_preview_toggled", { enabled: !isPreviewEnabled })
+          }
+        >
+          <Button variant="basic" title="toggle preview">
+            <Eye className="h-5" />
+          </Button>
+        </Link>
+        {canAddSection() ? (
+          <Button variant="basic" onClick={addSection} title="add">
+            <Plus className="h-5" />
+          </Button>
+        ) : isSectionIncluded() ? (
+          <Button variant="basic" onClick={removeSection} title="remove">
+            <Minus className="h-5" />
+          </Button>
+        ) : null}
+      </div>
+    );
+  },
+);

@@ -20,7 +20,16 @@ export function BottomMenu() {
         title="reset everything"
         search={{ sections: [] }}
       >
-        <Button variant="basic" title="Clear everything on the screen">
+        <Button
+          variant="basic"
+          title="Clear everything on the screen"
+          onClick={() =>
+            capture("schedule_cleared", {
+              section_count: sections.length,
+              origin: "reset_url",
+            })
+          }
+        >
           Reset URL
         </Button>
       </Link>

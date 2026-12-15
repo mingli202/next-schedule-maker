@@ -43,6 +43,10 @@ function Autobuild() {
   const initialScroll = useRef<number>(0);
   const schedulesCacheKeyRef = useRef<string | null>(null);
   const capture = useCapture();
+  /** when Generate was clicked, to time the generation */
+  const generateStartedAtRef = useRef<number | null>(null);
+  /** what the user did with the shown results, for analytics */
+  const resultsSessionRef = useRef({ furthestIndex: 0, selected: 0, saved: 0 });
 
   const [buildingState, setBuildingState] = useState<BuildingState>({
     type: "initial-load",
@@ -119,6 +123,14 @@ function Autobuild() {
   const onReturn = useCallback(() => {
     const schedulesCacheKey = schedulesCacheKeyRef.current;
 
+    capture("autobuild_results_closed", {
+      result_count: generatedSchedules?.length ?? 0,
+      furthest_index_scrolled: resultsSessionRef.current.furthestIndex,
+      schedules_selected: resultsSessionRef.current.selected,
+      schedules_saved: resultsSessionRef.current.saved,
+    });
+    resultsSessionRef.current = { furthestIndex: 0, selected: 0, saved: 0 };
+
     schedulesCacheKeyRef.current = null;
     initialScroll.current = 0;
 
@@ -132,10 +144,30 @@ function Autobuild() {
     if (schedulesCacheKey != null) {
       void deleteGeneratedSchedulesCache(schedulesCacheKey);
     }
-  }, [setCacheMetadata]);
+  }, [setCacheMetadata, capture, generatedSchedules?.length]);
+
+  const onScheduleAction = useCallback(
+    (action: "selected" | "saved", index: number, sectionCount: number) => {
+      if (action === "selected") {
+        resultsSessionRef.current.selected += 1;
+        capture("autobuild_schedule_selected", {
+          result_index: index,
+          result_count: generatedSchedules?.length ?? 0,
+          section_count: sectionCount,
+        });
+      } else {
+        resultsSessionRef.current.saved += 1;
+      }
+    },
+    [capture, generatedSchedules?.length],
+  );
 
   const onScroll = useCallback(
     (start: number) => {
+      resultsSessionRef.current.furthestIndex = Math.max(
+        resultsSessionRef.current.furthestIndex,
+        start,
+      );
       setCacheMetadata((c) => ({
         schedulesCacheKey: c.schedulesCacheKey,
         lastScrolledIndex: start,
@@ -154,8 +186,15 @@ function Autobuild() {
     const abortController = new AbortController();
 
     const unsub = onWorkerMessage("generate", (e) => {
+      const startedAt = generateStartedAtRef.current;
+      generateStartedAtRef.current = null;
+      resultsSessionRef.current = { furthestIndex: 0, selected: 0, saved: 0 };
+
       capture("autobuild_schedules_generated", {
         schedule_count: e.schedules.length,
+        is_zero_results: e.schedules.length === 0,
+        duration_ms:
+          startedAt === null ? undefined : Math.round(Date.now() - startedAt),
       });
       posthogLogger.info("autobuild generation finished", {
         schedule_count: e.schedules.length,
@@ -316,6 +355,7 @@ function Autobuild() {
                       time_start: options.time[0],
                       time_end: options.time[1],
                     });
+                    generateStartedAtRef.current = Date.now();
                     setBuildingState({ type: "building" });
                     makeGeneration();
                   }}
@@ -334,6 +374,7 @@ function Autobuild() {
           generatedSchedules={generatedSchedules}
           onReturn={onReturn}
           onScroll={onScroll}
+          onScheduleAction={onScheduleAction}
           initialScroll={initialScroll.current}
         />
       )}

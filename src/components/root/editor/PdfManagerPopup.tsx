@@ -47,6 +47,7 @@ import {
   TooltipTrigger,
 } from "src/components/ui/tooltip";
 import { useCapture, useFormState, useUserUploads } from "src/hooks";
+import { captureClientException } from "src/lib/posthog-logger";
 import { useAuthFromFirebase } from "src/integrations/ConvexClientProvider";
 import {
   type DataSourceSelection,
@@ -166,6 +167,7 @@ function PdfManagerDialog({
     if (!window.confirm(`Delete ${current.displayName}?`)) {
       return;
     }
+    capture("uploaded_pdf_deleted");
     await deleteUserUpload({
       userUploadId: current.id as Id<"userUploads">,
     });
@@ -174,7 +176,18 @@ function PdfManagerDialog({
 
   return (
     <>
-      <LittleButton onClick={() => setOpen(true)}>{label}</LittleButton>
+      <LittleButton
+        onClick={() => {
+          capture("pdf_manager_opened", {
+            current_source_type: current?.key.startsWith("upload:")
+              ? "upload"
+              : "official",
+          });
+          setOpen(true);
+        }}
+      >
+        {label}
+      </LittleButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="gap-6 sm:max-w-xl">
           <DialogHeader className="flex-row items-center gap-3 text-left">
@@ -360,7 +373,8 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
           headers: { Authorization: `Bearer ${token}` },
         },
       );
-    } catch {
+    } catch (error) {
+      captureClientException(error, { action: "upload_pdf" });
       return { type: "error", msg: "Network error, try again" } as const;
     }
 
@@ -377,6 +391,7 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
 
     const parsed = UploadResponse.safeParse(body);
     if (!parsed.success) {
+      captureClientException(parsed.error, { action: "upload_pdf" });
       return { type: "error", msg: "Unexpected server response" } as const;
     }
 

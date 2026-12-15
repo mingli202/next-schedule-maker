@@ -2,11 +2,12 @@ import { useConvexAuth } from "@convex-dev/react-query";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect } from "react";
-import { useLocalStorage } from "src/hooks";
+import { useCapture, useLocalStorage } from "src/hooks";
 import { LocalStorageKey } from "src/lib/storageKeys";
 
 export function LoginIndicator() {
   const { isLoading, isAuthenticated } = useConvexAuth();
+  const capture = useCapture();
 
   const [dimiss, setDismiss] = useLocalStorage(
     false,
@@ -28,14 +29,21 @@ export function LoginIndicator() {
       <div>
         You are not logged in, you won't have access to your schedules on other
         devices.{" "}
-        <Link to="/login" className="underline">
+        <Link
+          to="/login"
+          className="underline"
+          onClick={() => capture("login_prompt_clicked")}
+        >
           Login
         </Link>
       </div>
       <button
         type="button"
         className="flex items-center gap-1 text-left hover:cursor-pointer hover:underline"
-        onClick={() => setDismiss(true)}
+        onClick={() => {
+          capture("login_prompt_dismissed");
+          setDismiss(true);
+        }}
       >
         <X className="h-4 w-4" />
         don't show again

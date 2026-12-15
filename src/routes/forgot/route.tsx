@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Button } from "src/components";
 import { Field, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
-import { getAuth } from "src/integrations/firebase";
+import { useCapture } from "src/hooks";
+import { firebaseErrorCode, getAuth } from "src/integrations/firebase";
 
 export const Route = createFileRoute("/forgot")({
   component: RouteComponent,
@@ -15,6 +16,7 @@ const auth = getAuth();
 function RouteComponent() {
   const [error, setError] = useState("");
   const navigate = useNavigate();
+  const capture = useCapture();
 
   async function action(formdata: FormData) {
     const email = formdata.get("email");
@@ -22,10 +24,15 @@ function RouteComponent() {
 
     try {
       await sendPasswordResetEmail(auth, email.toString());
-    } catch {
+    } catch (error) {
+      capture("password_reset_failed", {
+        error_code: firebaseErrorCode(error),
+      });
       setError("An error occured. Try again.");
       return;
     }
+
+    capture("password_reset_requested");
 
     alert("Email sent!");
     navigate({ to: "/login" });

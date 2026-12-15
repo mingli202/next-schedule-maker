@@ -30,3 +30,16 @@ const provider = new GoogleAuthProvider();
 const getAuth = () => getAuthFirebase(app);
 
 export { app, getAuth, provider };
+
+/**
+ * The Firebase error code (e.g. auth/wrong-password) of the given error, never
+ * its message, which can contain user data
+ * */
+export function firebaseErrorCode(error: unknown) {
+  return typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+    ? error.code
+    : "unknown";
+}

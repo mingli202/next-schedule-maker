@@ -8,7 +8,7 @@ import type { SectionStore } from "src/types";
 import type { Section } from "src/types/generated";
 import type { SearchSectionParams } from "src/types/schedule";
 import { given, then, when } from "../test-util";
-import { filterDown as baseFilterDown } from "./filterDown";
+import { filterDown as baseFilterDown, searchSections } from "./filterDown";
 
 const sections: Section[] = [
   {
@@ -438,6 +438,39 @@ given("search params with many keyword query", () => {
       const search: SearchSectionParams = { q: "nt prog" };
       const res = filterDown(store, search);
       expectIds(res, [1]);
+    });
+  });
+});
+
+given("a query with a keyword for each rule", () => {
+  when("searchSections is called", () => {
+    then("it should tell the rule each keyword matched", () => {
+      const { queryMatches } = searchSections(store, {
+        q: "CS, r>4, s<90, 9:00-11:00, MW, 110, smith, calculus, blended, honours, ",
+        sections: undefined,
+      });
+      expect(queryMatches).toEqual([
+        { rule: "domain", keyword: "CS" },
+        { rule: "rating" },
+        { rule: "score" },
+        { rule: "time" },
+        { rule: "days_off" },
+        { rule: "code", keyword: "110" },
+        { rule: "professor" },
+        { rule: "title" },
+        { rule: "blended" },
+        { rule: "honours" },
+      ]);
+    });
+  });
+});
+
+given("search params without a query", () => {
+  when("searchSections is called", () => {
+    then("it should match no query keyword", () => {
+      const res = searchSections(store, { domain: "cs", sections: undefined });
+      expectIds(res.sections, [1, 2]);
+      expect(res.queryMatches).toEqual([]);
     });
   });
 });
