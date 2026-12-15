@@ -22,7 +22,9 @@ type PendingCapture = {
  * */
 const pendingCaptures: PendingCapture[] = [];
 
-let loadedPostHog: Pick<PostHog, "capture"> | null = null;
+type LoadedPostHog = Pick<PostHog, "capture" | "set_config">;
+
+let loadedPostHog: LoadedPostHog | null = null;
 let isIdentityReconciled = false;
 const loadedListeners = new Set<() => void>();
 
@@ -44,7 +46,7 @@ function flushPendingCaptures() {
 }
 
 /** The `loaded` option of PostHogProvider */
-export function onPostHogLoaded(posthog: Pick<PostHog, "capture">) {
+export function onPostHogLoaded(posthog: LoadedPostHog) {
   loadedPostHog = posthog;
   for (const listener of loadedListeners) {
     listener();
@@ -67,6 +69,12 @@ export const isPostHogLoaded = () => loadedPostHog !== null;
  * captures made until then.
  * */
 export function onPostHogIdentityReconciled() {
+  // automatic pageviews are off until now, see `capture_pageview` in __root
+  if (!isIdentityReconciled && loadedPostHog) {
+    loadedPostHog.set_config({ capture_pageview: "history_change" });
+    loadedPostHog.capture("$pageview", { title: document.title });
+  }
+
   isIdentityReconciled = true;
   flushPendingCaptures();
 }

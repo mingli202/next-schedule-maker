@@ -188,6 +188,12 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                 ? "https://eu.posthog.com"
                 : "https://us.posthog.com",
               defaults: "2026-08-30",
+              // its initial pageview would go to the identity PostHog kept from
+              // the last visit, which may since have signed out or switched
+              // account. Pageviews are turned on with "history_change" and the
+              // initial one is sent once the identity matches the auth state,
+              // see onPostHogIdentityReconciled
+              capture_pageview: false,
               capture_exceptions: true,
               logs: {
                 serviceName: "jac-schedule-builder-web",
