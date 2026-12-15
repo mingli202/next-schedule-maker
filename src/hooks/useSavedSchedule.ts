@@ -268,7 +268,7 @@ export function useSavedSchedule() {
       const id = generateId();
       const now = Date.now();
 
-      setLocalSavedSchedules((prev) => {
+      void setLocalSavedSchedules((prev) => {
         const savedSchedules = prev?.savedSchedules ?? [];
 
         return {
@@ -281,8 +281,12 @@ export function useSavedSchedule() {
             },
           ],
         } satisfies IndexedDbRecordWithoutKey<"saved-schedules-store">;
+      }).then((saved) => {
+        // a failed write is lost on reload, it is not a save
+        if (saved) {
+          captureSaved();
+        }
       });
-      captureSaved();
     },
     [
       capture,

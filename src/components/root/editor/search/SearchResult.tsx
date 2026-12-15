@@ -18,7 +18,11 @@ import { Virtuoso } from "react-virtuoso";
 import Button from "src/components/Button";
 import SectionCard from "src/components/SectionCard";
 import { useCapture, useSectionInSearchHelper } from "src/hooks";
-import { flushSearch, onSearchResults } from "src/lib/search-analytics";
+import {
+  endSearchVisit,
+  flushSearch,
+  onSearchResults,
+} from "src/lib/search-analytics";
 import { onWorkerMessage, postWorkerMessage } from "src/lib/store/worker";
 import { cn } from "src/lib/utils";
 import type { Section } from "src/types/generated";
@@ -94,7 +98,7 @@ export function SearchResult() {
     return () => {
       unsub();
       window.removeEventListener("pagehide", flushSearch);
-      flushSearch();
+      endSearchVisit();
     };
   }, []);
 

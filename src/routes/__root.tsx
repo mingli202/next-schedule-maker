@@ -9,7 +9,7 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { PostHogProvider } from "@posthog/react";
 import { api } from "convex/_generated/api";
 import { useEffect } from "react";
-import { flushPendingCaptures, useDataSourceSync } from "src/hooks";
+import { onPostHogLoaded, useDataSourceSync } from "src/hooks";
 import { officialToSource } from "src/lib/store/data-source";
 import {
   sectionStoreQueryOptions,
@@ -195,7 +195,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               },
               debug: import.meta.env.DEV,
               // send what was captured before init, e.g. by first render effects
-              loaded: flushPendingCaptures,
+              loaded: onPostHogLoaded,
             }}
           >
             {app}

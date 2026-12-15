@@ -6,7 +6,7 @@ const isPostHogConfigured = Boolean(
   import.meta.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN?.trim(),
 );
 
-/** Most captures kept until PostHog is loaded, the oldest are dropped first */
+/** Most captures kept until PostHog is ready, the oldest are dropped first */
 const MAX_PENDING_CAPTURES = 100;
 
 type PendingCapture = {
@@ -16,19 +16,59 @@ type PendingCapture = {
 };
 
 /**
- * Captures made before `posthog.init` ran, which posthog-js would discard.
- * Effects of the first render run before PostHogProvider's, which inits it.
+ * Captures made before PostHog is ready, see {@link isReady}. posthog-js
+ * discards captures made before `posthog.init`, and effects of the first render
+ * run before PostHogProvider's, which inits it.
  * */
 const pendingCaptures: PendingCapture[] = [];
 
+let loadedPostHog: Pick<PostHog, "capture"> | null = null;
+let isIdentityReconciled = false;
+const loadedListeners = new Set<() => void>();
+
 /**
- * Sends the captures made before PostHog was loaded. Passed as the `loaded`
- * option of PostHogProvider.
+ * Captures go to the right person once PostHog is loaded and its identity
+ * matches the auth state: PostHog keeps the last identified user across page
+ * loads, who may since have signed out or switched account.
  * */
-export function flushPendingCaptures(posthog: Pick<PostHog, "capture">) {
-  for (const { event, properties, timestamp } of pendingCaptures.splice(0)) {
-    posthog.capture(event, properties, { timestamp });
+const isReady = () => loadedPostHog !== null && isIdentityReconciled;
+
+function flushPendingCaptures() {
+  if (!loadedPostHog || !isReady()) {
+    return;
   }
+
+  for (const { event, properties, timestamp } of pendingCaptures.splice(0)) {
+    loadedPostHog.capture(event, properties, { timestamp });
+  }
+}
+
+/** The `loaded` option of PostHogProvider */
+export function onPostHogLoaded(posthog: Pick<PostHog, "capture">) {
+  loadedPostHog = posthog;
+  for (const listener of loadedListeners) {
+    listener();
+  }
+  flushPendingCaptures();
+}
+
+/** For `useSyncExternalStore`, with {@link isPostHogLoaded} */
+export function subscribePostHogLoaded(listener: () => void) {
+  loadedListeners.add(listener);
+  return () => {
+    loadedListeners.delete(listener);
+  };
+}
+
+export const isPostHogLoaded = () => loadedPostHog !== null;
+
+/**
+ * Called once the PostHog identity matches the resolved auth state, sends the
+ * captures made until then.
+ * */
+export function onPostHogIdentityReconciled() {
+  isIdentityReconciled = true;
+  flushPendingCaptures();
 }
 
 /**
@@ -45,7 +85,7 @@ export function useCapture() {
         return;
       }
 
-      if (!posthog.__loaded) {
+      if (!isReady()) {
         if (pendingCaptures.length >= MAX_PENDING_CAPTURES) {
           pendingCaptures.shift();
         }

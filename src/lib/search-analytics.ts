@@ -167,6 +167,15 @@ export function flushSearch() {
 }
 
 /**
+ * Captures the pending search and forgets the current one, when the search page
+ * is left. Coming back to the same search is a new visit, so a new search.
+ * */
+export function endSearchVisit() {
+  flushSearch();
+  current = null;
+}
+
+/**
  * The search a section is being added from, to attach to `section_added`.
  * Counts the addition so the search is not seen as refined afterwards.
  * */
