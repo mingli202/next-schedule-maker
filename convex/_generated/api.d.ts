@@ -12,6 +12,7 @@ import type * as cors from "../cors.js";
 import type * as feedback_actions from "../feedback/actions.js";
 import type * as feedback_mutations from "../feedback/mutations.js";
 import type * as http from "../http.js";
+import type * as posthog from "../posthog.js";
 import type * as ratings_actions from "../ratings/actions.js";
 import type * as ratings_helpers from "../ratings/helpers.js";
 import type * as ratings_mutations from "../ratings/mutations.js";
@@ -41,6 +42,7 @@ declare const fullApi: ApiFromModules<{
   "feedback/actions": typeof feedback_actions;
   "feedback/mutations": typeof feedback_mutations;
   http: typeof http;
+  posthog: typeof posthog;
   "ratings/actions": typeof ratings_actions;
   "ratings/helpers": typeof ratings_helpers;
   "ratings/mutations": typeof ratings_mutations;
@@ -86,4 +88,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  posthog: import("@posthog/convex/events-only/_generated/component.js").ComponentApi<"posthog">;
+};

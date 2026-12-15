@@ -6,6 +6,7 @@ import { corsHeaders } from "../cors";
 import type { AddUploadReferenceResult } from "./mutations";
 import { profsOf, withRatings } from "../ratings/helpers";
 import { scrapeIntoTable } from "../ratings/scrape";
+import { posthog } from "../posthog";
 
 /** Largest pdf accepted, in bytes */
 export const MAX_PDF_SIZE = 10 * 1024 * 1024;
@@ -32,16 +33,81 @@ function json(body: unknown, status: number) {
   return Response.json(body, { status, headers: corsHeaders });
 }
 
+/** What happened to an upload, for analytics. Filled in by {@link handleUpload} */
+type UploadOutcome = {
+  isOfficial?: boolean;
+  updateRatings?: boolean;
+  /** the pdf was already parsed, its stored sections were reused */
+  reusedExisting?: boolean;
+  sectionCount?: number;
+};
+
 export const postUpload = httpAction(async (ctx, req) => {
+  const identity = await ctx.auth.getUserIdentity();
+  const outcome: UploadOutcome = {};
+
+  let res: Response;
   try {
-    return await handleUpload(ctx, req);
+    res = await handleUpload(ctx, req, outcome);
   } catch (e) {
     console.error(e);
-    return json({ error: "Internal error" }, 500);
+    await posthog.captureException(ctx, {
+      error: e,
+      distinctId: identity?.subject,
+    });
+    res = json({ error: "Internal error" }, 500);
   }
+
+  // unauthenticated requests have no person to attribute the upload to
+  if (identity) {
+    await posthog.capture(ctx, {
+      distinctId: identity.subject,
+      event: res.ok ? "pdf_upload_processed" : "pdf_upload_rejected",
+      properties: {
+        is_official: outcome.isOfficial,
+        update_ratings: outcome.updateRatings,
+        reused_existing: outcome.reusedExisting,
+        section_count: outcome.sectionCount,
+        ...(res.ok
+          ? {}
+          : { status: res.status, reject_reason: rejectReason(res.status) }),
+      },
+    });
+  }
+
+  return res;
 });
 
-async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
+/**
+ * A short reason for an upload rejected with the given status, see the
+ * responses of {@link handleUpload}
+ */
+function rejectReason(status: number) {
+  switch (status) {
+    case 400:
+      return "invalid_request";
+    case 401:
+      return "unauthenticated";
+    case 403:
+      return "forbidden";
+    case 409:
+      return "already_official";
+    case 413:
+      return "too_large";
+    case 429:
+      return "quota_exceeded";
+    case 502:
+      return "parse_failed";
+    default:
+      return "internal_error";
+  }
+}
+
+async function handleUpload(
+  ctx: ActionCtx,
+  req: Request,
+  outcome: UploadOutcome,
+): Promise<Response> {
   if (!(await ctx.auth.getUserIdentity())) {
     return json({ error: "Log in to upload a pdf" }, 401);
   }
@@ -83,6 +149,8 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
 
   // re-scraping the ratings sends a request per prof, keep it opt in
   const updateRatings = formData.get("updateRatings") === "true";
+  outcome.isOfficial = official !== undefined;
+  outcome.updateRatings = updateRatings;
 
   const reference = {
     hash: await hashFile(file),
@@ -97,6 +165,7 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
       reference,
     );
     if (result.type !== "missing") {
+      outcome.reusedExisting = true;
       return toResponse(result);
     }
   }
@@ -109,6 +178,7 @@ async function handleUpload(ctx: ActionCtx, req: Request): Promise<Response> {
   }
 
   const { sectionsById } = parsed.parsed;
+  outcome.sectionCount = Object.keys(sectionsById).length;
   const profs = profsOf(sectionsById);
 
   let ratings = await ctx.runQuery(internal.ratings.queries.getRatingsOfProfs, {

@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import { Doc, Id } from "../_generated/dataModel";
 import { DAY, MINUTE } from "../util";
 import { OLD_SCHEDULES_TTL } from "../schedules/mutations";
+import { posthog } from "../posthog";
 
 /**
  * Bump whenever the pdf parsing backend changes, so pdfs uploaded before the
@@ -238,7 +239,7 @@ export const deleteUserUpload = mutation({
     userUploadId: v.id("userUploads"),
   },
   handler: async (ctx, args) => {
-    const { user } = await getUserIdFromFirebaseId(ctx);
+    const { user, firebaseId } = await getUserIdFromFirebaseId(ctx);
     if (!user) {
       throw new Error("user not found");
     }
@@ -253,6 +254,11 @@ export const deleteUserUpload = mutation({
       ctx.db.delete("userUploads", userUpload._id),
       scheduleDeleteUpload(ctx, userUpload.uploadId),
     ]);
+
+    await posthog.capture(ctx, {
+      distinctId: firebaseId,
+      event: "user_upload_deleted",
+    });
   },
 });
 

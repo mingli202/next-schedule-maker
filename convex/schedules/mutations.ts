@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalMutation, mutation } from "../_generated/server";
+import { posthog } from "../posthog";
 import { currentSemester, officialSemesterHistory } from "../uploads/queries";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { DAY, withoutUndefined } from "../util";
@@ -32,13 +33,22 @@ export const createSchedule = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { user } = await getUserIdFromFirebaseId(ctx);
+    const { user, firebaseId } = await getUserIdFromFirebaseId(ctx);
 
     if (!user) return;
 
     const scheduleId = await ctx.db.insert("schedules", {
       userId: user._id,
       ...args,
+    });
+
+    await posthog.capture(ctx, {
+      distinctId: firebaseId,
+      event: "schedule_created",
+      properties: {
+        section_count: args.sections.length,
+        semester: args.semester,
+      },
     });
 
     return scheduleId;
@@ -71,7 +81,7 @@ export const deleteSchedule = mutation({
     scheduleId: v.id("schedules"),
   },
   handler: async (ctx, args) => {
-    const { user } = await getUserIdFromFirebaseId(ctx);
+    const { user, firebaseId } = await getUserIdFromFirebaseId(ctx);
 
     if (!user) return;
 
@@ -81,7 +91,19 @@ export const deleteSchedule = mutation({
 
     if (!schedule || schedule.userId !== user._id) return;
 
-    return ctx.db.delete("schedules", scheduleId);
+    await ctx.db.delete("schedules", scheduleId);
+
+    await posthog.capture(ctx, {
+      distinctId: firebaseId,
+      event: "schedule_deleted",
+      properties: {
+        section_count: schedule.sections.length,
+        semester: schedule.semester,
+        schedule_age_days: Math.floor(
+          (Date.now() - schedule._creationTime) / DAY,
+        ),
+      },
+    });
   },
 });
 
