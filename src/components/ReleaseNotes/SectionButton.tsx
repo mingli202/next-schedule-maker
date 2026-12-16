@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useCapture } from "src/hooks/useCapture";
+import { capture } from "src/lib/analytics";
 import { cn } from "src/lib/utils";
 import {
   HoverCard,
@@ -22,8 +22,6 @@ export const SectionButton = ({
   openDelay?: number;
   closeDelay?: number;
 }) => {
-  const capture = useCapture();
-
   return (
     <HoverCard
       openDelay={openDelay ?? 200}

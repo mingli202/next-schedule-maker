@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, type Variants } from "framer-motion";
 import { Maximize, Minus } from "lucide-react";
 import { Fragment, useState } from "react";
-import { useCapture } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import { useSectionStore } from "src/lib/store/section";
 import { getColorFromIndex } from "@/lib/colors";
 import { cn } from "@/lib/utils";
@@ -30,7 +30,6 @@ export default function SectionBlock({
   onRemoveSectionClicked,
 }: SectionBlockProps) {
   const [expand, setExpand] = useState(false);
-  const capture = useCapture();
 
   const { sectionsById } = useSectionStore();
 

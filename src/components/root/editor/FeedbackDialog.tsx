@@ -16,8 +16,8 @@ import {
 import { Input } from "src/components/ui/input";
 import { Label } from "src/components/ui/label";
 import { Textarea } from "src/components/ui/textarea";
-import { useCapture, useFormState } from "src/hooks";
-import { captureClientException } from "src/lib/posthog-logger";
+import { useFormState } from "src/hooks";
+import { capture, captureClientException } from "src/lib/analytics";
 
 const MAX_FEEDBACK_LENGTH = 3000;
 
@@ -25,7 +25,6 @@ export function FeedbackDialog() {
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
 
   const submitFeedback = useMutation(api.feedback.mutations.submitFeedback);
-  const capture = useCapture();
 
   const ref = useRef<HTMLFormElement>(null);
 

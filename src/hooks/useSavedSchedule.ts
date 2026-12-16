@@ -5,12 +5,16 @@ import { useMutation, useQuery } from "convex/react";
 import { semesterOfSchedule } from "convex/schedules/semester";
 import type { SavedSchedule, SavedScheduleInput } from "convex/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useCapture, useIndexedDb } from "src/hooks";
+import { useIndexedDb } from "src/hooks";
 import {
   useOfficialSemesterHistory,
   useSectionsSemester,
 } from "src/lib/store/section";
-import { captureClientException, posthogLogger } from "src/lib/posthog-logger";
+import {
+  capture,
+  captureClientException,
+  posthogLogger,
+} from "src/lib/analytics";
 import { IndexedDbKey } from "src/lib/storageKeys";
 import { generateId } from "src/lib/utils";
 import type { IndexedDbRecordWithoutKey } from "src/types/indexedDb";
@@ -97,7 +101,6 @@ function pruneResolvedPendingSchedules(
  * */
 export function useSavedSchedule() {
   const { isAuthenticated, isLoading } = useConvexAuth();
-  const capture = useCapture();
   const semester = useSectionsSemester();
   const officialSemesterHistory = useOfficialSemesterHistory();
 
@@ -289,7 +292,6 @@ export function useSavedSchedule() {
       });
     },
     [
-      capture,
       createSchedule,
       isAuthenticated,
       isLoading,
@@ -345,7 +347,6 @@ export function useSavedSchedule() {
       });
     },
     [
-      capture,
       isLoading,
       isAuthenticated,
       isPendingOnlyScheduleId,
@@ -393,7 +394,6 @@ export function useSavedSchedule() {
       });
     },
     [
-      capture,
       isAuthenticated,
       isLoading,
       isPendingOnlyScheduleId,

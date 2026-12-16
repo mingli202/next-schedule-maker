@@ -2,12 +2,12 @@ import { useConvexAuth } from "@convex-dev/react-query";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect } from "react";
-import { useCapture, useLocalStorage } from "src/hooks";
+import { useLocalStorage } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import { LocalStorageKey } from "src/lib/storageKeys";
 
 export function LoginIndicator() {
   const { isLoading, isAuthenticated } = useConvexAuth();
-  const capture = useCapture();
 
   const [dimiss, setDismiss] = useLocalStorage(
     false,

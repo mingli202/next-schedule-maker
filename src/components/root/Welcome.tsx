@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import type { HTMLAttributes } from "react";
 import { cn } from "src/lib/utils";
-import { useCapture } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import Button from "@/components/Button";
 import { BgAnimation } from "./BgAnimation";
 
@@ -10,8 +10,6 @@ export function Welcome({
   className,
   ...props
 }: HTMLAttributes<HTMLDivElement>) {
-  const capture = useCapture();
-
   return (
     <div
       className={cn(

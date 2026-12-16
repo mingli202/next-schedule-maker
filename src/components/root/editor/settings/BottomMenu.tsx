@@ -1,13 +1,12 @@
 import { Link, useSearch } from "@tanstack/react-router";
 import { Download } from "lucide-react";
 import { Button } from "src/components";
-import { useCapture } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import download from "src/lib/download";
 import { useSectionStore } from "src/lib/store/section";
 
 export function BottomMenu() {
   const { sectionsById } = useSectionStore();
-  const capture = useCapture();
   const sections = useSearch({
     from: "/editor/settings",
     select: (s) => s.sections,

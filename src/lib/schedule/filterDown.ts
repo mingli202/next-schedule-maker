@@ -225,38 +225,6 @@ export type QueryRule =
   | "professor"
   | "title";
 
-export type QueryKeywordMatch = {
-  rule: QueryRule;
-  /**
-   * the keyword itself, only when it is a catalog term (e.g. 603-200,
-   * ENGLISH), see {@link isCatalogTerm}. Never free text or a person's name, so
-   * it can be sent to analytics
-   */
-  keyword?: string;
-};
-
-/**
- * Whether the keyword, matched as a code or a domain, names something in the
- * catalog. Only those rules are catalog terms, and their patterns also match
- * other text, e.g. a prof's name typed in capitals is matched as a domain
- * */
-const isCatalogTerm = (
-  rule: QueryRule,
-  keyword: string,
-  catalog: () => Iter<Section>,
-) => {
-  if (rule !== "code" && rule !== "domain") return false;
-
-  const words = keyword.split(" ").filter((word) => word !== "");
-  return words.every((word) =>
-    catalog().any((section) =>
-      rule === "code"
-        ? includes(section.code, word)
-        : startsWith(section.domain, word),
-    ),
-  );
-};
-
 /**
  * The pattern the given keyword of the general query q is matched as
  * */
@@ -296,29 +264,22 @@ const queryRuleOf = (keyword: string, professors: string[]): QueryRule => {
 
 /**
  * Filter from a general query q by matching various patterns.
- * @returns the filtered sections and the pattern each non empty keyword matched
+ * @returns the filtered sections and the rule each non empty keyword matched
  * */
 const filterByQuery = (
   iter: Iter<Section>,
   q: string,
   professors: string[],
-  /** every section, to tell catalog terms apart */
-  catalog: () => Iter<Section>,
 ) => {
   const keywords = q.split(/, */);
   let tmp = iter;
-  const matches: QueryKeywordMatch[] = [];
+  const rules: QueryRule[] = [];
 
   for (const keyword of keywords) {
     const rule = queryRuleOf(keyword, professors);
 
-    const trimmed = keyword.trim();
-    if (trimmed !== "") {
-      matches.push(
-        isCatalogTerm(rule, trimmed, catalog)
-          ? { rule, keyword: trimmed.toUpperCase() }
-          : { rule },
-      );
+    if (keyword.trim() !== "") {
+      rules.push(rule);
     }
 
     // check if time
@@ -396,13 +357,13 @@ const filterByQuery = (
     }
   }
 
-  return { iter: tmp, matches };
+  return { iter: tmp, rules };
 };
 
 export type SearchSectionsResult = {
   sections: Section[];
-  /** how each keyword of the general query q was matched, empty without q */
-  queryMatches: QueryKeywordMatch[];
+  /** the rule each keyword of the general query q matched, empty without q */
+  queryRules: QueryRule[];
 };
 
 export function filterDown(
@@ -455,18 +416,17 @@ export function searchSections(
     blended === undefined &&
     honours === undefined
   ) {
-    return { sections: [], queryMatches: [] };
+    return { sections: [], queryRules: [] };
   }
 
   let iter = Iter.from(sectionStore.sectionsById.values());
-  let queryMatches: QueryKeywordMatch[] = [];
+  let queryRules: QueryRule[] = [];
 
   if (q) {
-    ({ iter, matches: queryMatches } = filterByQuery(
+    ({ iter, rules: queryRules } = filterByQuery(
       iter,
       q,
       Array.from(sectionStore.professors),
-      () => Iter.from(sectionStore.sectionsById.values()),
     ));
   }
 
@@ -534,5 +494,5 @@ export function searchSections(
     iter = iter.filter((s) => isValidAdditionToSchedule(s, fullSections));
   }
 
-  return { sections: iter.collect(), queryMatches };
+  return { sections: iter.collect(), queryRules };
 }

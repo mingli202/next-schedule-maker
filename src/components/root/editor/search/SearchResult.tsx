@@ -1,4 +1,9 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useNavigate,
+  useRouter,
+  useSearch,
+} from "@tanstack/react-router";
 import {
   Eye,
   Filter,
@@ -17,7 +22,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import Button from "src/components/Button";
 import SectionCard from "src/components/SectionCard";
-import { useCapture, useSectionInSearchHelper } from "src/hooks";
+import { useLatest, useSectionInSearchHelper } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import {
   endSearchVisit,
   flushSearch,
@@ -62,10 +68,8 @@ export function SearchResult() {
   const [results, setResults] = useState<Section[]>([]);
   const isFirstLoading = useRef(true);
 
-  const capture = useCapture();
-  // read by the worker message handler, which is only attached once
-  const analyticsRef = useRef({ isLiveSearch, capture });
-  analyticsRef.current = { isLiveSearch, capture };
+  // read when a search is sent, it is not a reason to search again
+  const isLiveSearchRef = useLatest(isLiveSearch);
   /** the latest search sent to the worker, older responses are stale */
   const latestRequest = useRef<{
     id: number;
@@ -84,9 +88,9 @@ export function SearchResult() {
       isFirstLoading.current = false;
       setResults(e.sections);
 
-      onSearchResults(analyticsRef.current.capture, {
+      onSearchResults({
         search: request.search,
-        queryMatches: e.queryMatches,
+        queryRules: e.queryRules,
         resultCount: e.sections.length,
         isLiveSearch: request.isLiveSearch,
       });
@@ -107,7 +111,7 @@ export function SearchResult() {
     latestRequest.current = {
       id,
       search,
-      isLiveSearch: analyticsRef.current.isLiveSearch,
+      isLiveSearch: isLiveSearchRef.current,
     };
     postWorkerMessage({
       type: "search",
@@ -117,7 +121,7 @@ export function SearchResult() {
         sections: search.excludeInvalid ? search.sections : undefined,
       },
     });
-  }, [search]);
+  }, [search, isLiveSearchRef]);
 
   if (isFirstLoading.current) {
     return null;
@@ -310,11 +314,9 @@ const SectionCardFooter = memo(
     const { addSection, canAddSection, isSectionIncluded, removeSection } =
       useSectionInSearchHelper(sectionId, { resultPosition });
 
-    const capture = useCapture();
-    const isPreviewEnabled = useSearch({
-      from: "/editor/search",
-      select: (search) => search.previewSectionId !== undefined,
-    });
+    // read when clicked instead of subscribing every result to the search
+    // params, which change on every keystroke with live search
+    const router = useRouter();
 
     return (
       <div className="flex w-full justify-end">
@@ -326,7 +328,10 @@ const SectionCardFooter = memo(
               prev.previewSectionId === undefined ? sectionId : undefined,
           })}
           onClick={() =>
-            capture("section_preview_toggled", { enabled: !isPreviewEnabled })
+            capture("section_preview_toggled", {
+              enabled:
+                router.state.location.search.previewSectionId === undefined,
+            })
           }
         >
           <Button variant="basic" title="toggle preview">

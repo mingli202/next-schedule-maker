@@ -64,7 +64,7 @@ export const postUpload = httpAction(async (ctx, req) => {
   try {
     // throws when the token can not be verified, answer with a 500 with cors
     distinctId = (await ctx.auth.getUserIdentity())?.subject;
-    res = await handleUpload(ctx, req, outcome);
+    res = await handleUpload(ctx, req, distinctId, outcome);
   } catch (e) {
     console.error(e);
     await safely(() => posthog.captureException(ctx, { error: e, distinctId }));
@@ -108,6 +108,8 @@ async function safely(capture: () => Promise<unknown>) {
 async function handleUpload(
   ctx: ActionCtx,
   req: Request,
+  /** the subject of the verified identity, undefined when unauthenticated */
+  subject: string | undefined,
   outcome: UploadOutcome,
 ): Promise<Response> {
   const reject = (reason: RejectReason, error: string, status: number) => {
@@ -115,7 +117,7 @@ async function handleUpload(
     return json({ error }, status);
   };
 
-  if (!(await ctx.auth.getUserIdentity())) {
+  if (!subject) {
     return reject("unauthenticated", "Log in to upload a pdf", 401);
   }
 

@@ -445,37 +445,21 @@ given("search params with many keyword query", () => {
 given("a query with a keyword for each rule", () => {
   when("searchSections is called", () => {
     then("it should tell the rule each keyword matched", () => {
-      const { queryMatches } = searchSections(store, {
+      const { queryRules } = searchSections(store, {
         q: "CS, r>4, s<90, 9:00-11:00, MW, 110, smith, calculus, blended, honours, ",
         sections: undefined,
       });
-      expect(queryMatches).toEqual([
-        { rule: "domain", keyword: "CS" },
-        { rule: "rating" },
-        { rule: "score" },
-        { rule: "time" },
-        { rule: "days_off" },
-        { rule: "code", keyword: "110" },
-        { rule: "professor" },
-        { rule: "title" },
-        { rule: "blended" },
-        { rule: "honours" },
-      ]);
-    });
-  });
-});
-
-given("a query with code or domain keywords absent from the catalog", () => {
-  when("searchSections is called", () => {
-    then("it should not keep those keywords", () => {
-      const { queryMatches } = searchSections(store, {
-        q: "JOHN SMITH, CS MATH, 514-555-12",
-        sections: undefined,
-      });
-      expect(queryMatches).toEqual([
-        { rule: "domain" },
-        { rule: "domain", keyword: "CS MATH" },
-        { rule: "code" },
+      expect(queryRules).toEqual([
+        "domain",
+        "rating",
+        "score",
+        "time",
+        "days_off",
+        "code",
+        "professor",
+        "title",
+        "blended",
+        "honours",
       ]);
     });
   });
@@ -486,7 +470,7 @@ given("search params without a query", () => {
     then("it should match no query keyword", () => {
       const res = searchSections(store, { domain: "cs", sections: undefined });
       expectIds(res.sections, [1, 2]);
-      expect(res.queryMatches).toEqual([]);
+      expect(res.queryRules).toEqual([]);
     });
   });
 });

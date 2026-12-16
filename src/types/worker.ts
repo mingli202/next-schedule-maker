@@ -1,4 +1,4 @@
-import type { QueryKeywordMatch } from "src/lib/schedule/filterDown";
+import type { QueryRule } from "src/lib/schedule/filterDown";
 import type { RecordValues, SectionStore } from ".";
 import type { Code } from "./autobuild";
 import type { Section } from "./generated";
@@ -47,8 +47,8 @@ export type WorkerResponse =
       type: "search";
       requestId: number;
       sections: Section[];
-      /** how each keyword of the general query was matched */
-      queryMatches: QueryKeywordMatch[];
+      /** the rule each keyword of the general query matched */
+      queryRules: QueryRule[];
     }
   | {
       type: "generate";

@@ -1,11 +1,11 @@
 import { ConvexQueryClient } from "@convex-dev/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter, ErrorComponent } from "@tanstack/react-router";
-import posthog from "posthog-js";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 import { NotFound } from "./components/root";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { ConvexClientProvider } from "./integrations/ConvexClientProvider";
+import { captureClientException } from "./lib/analytics";
 // Import the generated route tree
 import { routeTree } from "./routeTree.gen";
 
@@ -41,11 +41,7 @@ export const getRouter = () => {
     defaultNotFoundComponent: () => <NotFound />,
     // Route render errors are caught by the router's error boundary and never
     // reach window.onerror, so report them to PostHog here.
-    defaultOnCatch: (error) => {
-      if (typeof window !== "undefined" && posthog.__loaded) {
-        posthog.captureException(error);
-      }
-    },
+    defaultOnCatch: (error) => captureClientException(error),
     defaultErrorComponent: ({ error }) => <ErrorComponent error={error} />,
     defaultStructuralSharing: true,
 
