@@ -75,7 +75,7 @@ export function useIndexedDb<T extends IndexedDbStoreName>(
             );
           })
           .then(
-            () => resolve(true),
+            (isWritten) => resolve(isWritten),
             (e) => {
               setError(String(e));
               resolve(false);

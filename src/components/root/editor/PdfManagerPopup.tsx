@@ -46,8 +46,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "src/components/ui/tooltip";
-import { useCapture, useFormState, useUserUploads } from "src/hooks";
-import { captureClientException } from "src/lib/posthog-logger";
+import { useFormState, useUserUploads } from "src/hooks";
+import { capture, captureClientException } from "src/lib/analytics";
 import { useAuthFromFirebase } from "src/integrations/ConvexClientProvider";
 import {
   type DataSourceSelection,
@@ -108,7 +108,6 @@ function PdfManagerDialog({
   const userUploads = useUserUploads() ?? [];
   const setSelection = useDataSourceStore((s) => s.setSelection);
   const deleteUserUpload = useMutation(api.uploads.mutations.deleteUserUpload);
-  const capture = useCapture();
 
   const [comparison, setComparison] = useState<{
     from: SectionsSource;
@@ -328,7 +327,6 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
   const [updateRatings, setUpdateRatings] = useState(false);
   const [commentsText, setCommentsText] = useState("");
   const { fetchAccessToken } = useAuthFromFirebase();
-  const capture = useCapture();
 
   const {
     msg: res,

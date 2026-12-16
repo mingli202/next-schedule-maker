@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "src/components";
 import { Field, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
-import { useCapture } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import { firebaseErrorCode, getAuth } from "src/integrations/firebase";
 
 export const Route = createFileRoute("/forgot")({
@@ -16,7 +16,6 @@ const auth = getAuth();
 function RouteComponent() {
   const [error, setError] = useState("");
   const navigate = useNavigate();
-  const capture = useCapture();
 
   async function action(formdata: FormData) {
     const email = formdata.get("email");

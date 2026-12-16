@@ -35,11 +35,11 @@ function messageHandler(
           type: data.type,
           requestId: data.requestId,
           sections: [],
-          queryMatches: [],
+          queryRules: [],
         };
       }
 
-      const { sections, queryMatches } = searchSections(
+      const { sections, queryRules } = searchSections(
         sectionStore,
         data.search,
       );
@@ -48,7 +48,7 @@ function messageHandler(
         type: data.type,
         requestId: data.requestId,
         sections,
-        queryMatches,
+        queryRules,
       };
     }
     case "generate": {

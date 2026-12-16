@@ -6,10 +6,10 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
-import { PostHogProvider } from "@posthog/react";
 import { api } from "convex/_generated/api";
-import { useEffect } from "react";
-import { onPostHogLoaded, useDataSourceSync } from "src/hooks";
+import { useEffect, useLayoutEffect } from "react";
+import { useDataSourceSync } from "src/hooks";
+import { initAnalytics } from "src/lib/analytics";
 import { officialToSource } from "src/lib/store/data-source";
 import {
   sectionStoreQueryOptions,
@@ -115,62 +115,39 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   }),
   loader: async ({ context }) => {
     const [official] = await Promise.all([
-      context.queryClient.ensureQueryData(
+      context.queryClient.query(
         convexQuery(api.uploads.queries.getLatestOfficialUploadData, {}),
       ),
       // filters the saved schedules
-      context.queryClient.ensureQueryData(
+      context.queryClient.query(
         convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
       ),
     ]);
-    await context.queryClient.ensureQueryData(
+    await context.queryClient.query(
       sectionStoreQueryOptions(official ? officialToSource(official) : null),
     );
   },
   shellComponent: RootDocument,
 });
 
-const rawPosthogToken = import.meta.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN;
-const posthogToken =
-  typeof rawPosthogToken === "string" && rawPosthogToken.trim()
-    ? rawPosthogToken.trim()
-    : undefined;
-const posthogHost = import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.trim();
-
-// Only emit the browser console error on the client in development when the token is unconfigured.
-if (typeof window !== "undefined" && !posthogToken && import.meta.env.DEV) {
-  console.error(
-    "VITE_PUBLIC_POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once VITE_PUBLIC_POSTHOG_PROJECT_TOKEN is configured",
-  );
-}
-
 function RootDocument({ children }: { children: React.ReactNode }) {
   useDataSourceSync();
   const data = useSectionStore();
-  postWorkerMessage({ type: "init", sectionStore: data });
+
+  // Only when the store changes, posting copies the whole store to the worker.
+  // A layout effect, not a passive one: it runs before the children's passive
+  // effects, so the worker has the store before e.g. the first search is sent
+  useLayoutEffect(() => {
+    postWorkerMessage({ type: "init", sectionStore: data });
+  }, [data]);
 
   useEffect(() => {
+    initAnalytics();
+
     return () => {
       terminateWorker();
     };
   }, []);
-
-  const app = (
-    <>
-      {children}
-      <TanStackDevtools
-        config={{
-          position: "bottom-right",
-        }}
-        plugins={[
-          {
-            name: "Tanstack Router",
-            render: <TanStackRouterDevtoolsPanel />,
-          },
-        ]}
-      />
-    </>
-  );
 
   return (
     <html lang="en">
@@ -178,37 +155,18 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body className="dark font-body h-screen w-screen overflow-x-hidden text-sm antialiased md:text-base">
-        {/* Skip PostHogProvider when the project token is missing instead of passing an empty or placeholder apiKey. */}
-        {posthogToken ? (
-          <PostHogProvider
-            apiKey={posthogToken}
-            options={{
-              ...(posthogHost ? { api_host: posthogHost } : {}),
-              ui_host: posthogHost?.includes("eu.")
-                ? "https://eu.posthog.com"
-                : "https://us.posthog.com",
-              defaults: "2026-08-30",
-              // its initial pageview would go to the identity PostHog kept from
-              // the last visit, which may since have signed out or switched
-              // account. Pageviews are turned on with "history_change" and the
-              // initial one is sent once the identity matches the auth state,
-              // see onPostHogIdentityReconciled
-              capture_pageview: false,
-              capture_exceptions: true,
-              logs: {
-                serviceName: "jac-schedule-builder-web",
-                environment: import.meta.env.DEV ? "development" : "production",
-              },
-              debug: import.meta.env.DEV,
-              // send what was captured before init, e.g. by first render effects
-              loaded: onPostHogLoaded,
-            }}
-          >
-            {app}
-          </PostHogProvider>
-        ) : (
-          app
-        )}
+        {children}
+        <TanStackDevtools
+          config={{
+            position: "bottom-right",
+          }}
+          plugins={[
+            {
+              name: "Tanstack Router",
+              render: <TanStackRouterDevtoolsPanel />,
+            },
+          ]}
+        />
         <Scripts />
       </body>
     </html>

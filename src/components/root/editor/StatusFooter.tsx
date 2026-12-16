@@ -5,7 +5,7 @@ import { ButtonVariant } from "src/components/Button";
 import { LittleButton } from "src/components/LittleButton";
 import { ReleaseNotes } from "src/components/ReleaseNotes";
 import { FeedbackDialog } from "src/components/root/editor/FeedbackDialog";
-import { useCapture } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import { getAuth } from "src/integrations/firebase";
 import { PdfManagerPopup } from "./PdfManagerPopup";
 
@@ -13,7 +13,6 @@ const auth = getAuth();
 
 export function StatusFooter() {
   const { isLoading, isAuthenticated } = useConvexAuth();
-  const capture = useCapture();
 
   return (
     <div className="bg-secondary/50 flex w-full items-center">

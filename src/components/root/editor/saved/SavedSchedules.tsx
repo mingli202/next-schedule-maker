@@ -3,7 +3,8 @@ import type { SavedSchedule } from "convex/types";
 import { useCallback, useEffect } from "react";
 import { Button, PageLoading } from "src/components";
 import SavedList from "src/components/SavedList";
-import { useCapture, useSavedSchedule } from "src/hooks";
+import { useSavedSchedule } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import { isSameSourceKey } from "src/lib/store/data-source";
 import {
   useSectionsSemester,
@@ -37,7 +38,6 @@ export default function SavedSchedules() {
   } = useSavedSchedule();
   const sourceKey = useSectionsSourceKey();
   const semester = useSectionsSemester();
-  const capture = useCapture();
 
   useEffect(() => {
     if (!isFullyLoaded || hasCapturedSavedSchedulesViewed) {
@@ -51,7 +51,7 @@ export default function SavedSchedules() {
       current_semester_count: schedules.length,
       other_semester_count: allScheduleCount - schedules.length,
     });
-  }, [isFullyLoaded, capture, storage, allScheduleCount, schedules.length]);
+  }, [isFullyLoaded, storage, allScheduleCount, schedules.length]);
 
   const handleClick = useCallback(() => {
     setSavedSchedule(
@@ -83,7 +83,7 @@ export default function SavedSchedules() {
         }),
       });
     },
-    [navigate, capture, storage, sourceKey],
+    [navigate, storage, sourceKey],
   );
 
   if (isLoading) {

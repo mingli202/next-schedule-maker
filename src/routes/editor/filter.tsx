@@ -9,7 +9,7 @@ import { Checkbox } from "src/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
 import { Label } from "src/components/ui/label";
-import { useCapture } from "src/hooks";
+import { capture } from "src/lib/analytics";
 import { Iter } from "src/lib/iter";
 import { useSectionStore } from "src/lib/store/section";
 import { SearchSectionParams } from "src/types/schedule";
@@ -24,7 +24,6 @@ function RouteComponent() {
 
   const search = useSearch({ from: "/editor/filter" });
   const navigate = useNavigate({ from: "/editor/filter" });
-  const capture = useCapture();
 
   const [course, setCourse] = useState(search.course ?? "");
   const [domain, setDomain] = useState(search.domain ?? "");
@@ -143,7 +142,7 @@ function RouteComponent() {
         }),
       });
     },
-    [navigate, capture],
+    [navigate],
   );
 
   return (

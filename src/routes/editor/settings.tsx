@@ -1,11 +1,11 @@
 import {
   createFileRoute,
   useNavigate,
-  useSearch,
+  useRouter,
 } from "@tanstack/react-router";
 import { BottomMenu } from "src/components/root/editor/settings/BottomMenu";
 import { SettingCard } from "src/components/root/editor/settings/SettingCard";
-import { useCapture } from "src/hooks";
+import { capture } from "src/lib/analytics";
 
 export const Route = createFileRoute("/editor/settings")({
   component: RouteComponent,
@@ -13,17 +13,19 @@ export const Route = createFileRoute("/editor/settings")({
 
 function RouteComponent() {
   const navigate = useNavigate({ from: "/editor/settings" });
-  const capture = useCapture();
-  const settings = useSearch({
-    from: "/editor/settings",
-    select: (s) => ({
+  const router = useRouter();
+  // read when toggled instead of subscribing to the search params
+  const captureToggle = (
+    setting: "live_search" | "show_preview" | "exclude_invalid",
+  ) => {
+    const s = router.state.location.search;
+    const wasEnabled = {
       live_search: s.activeSearch !== undefined,
       show_preview: s.previewSectionId !== undefined,
       exclude_invalid: s.excludeInvalid !== undefined,
-    }),
-  });
-  const captureToggle = (setting: keyof typeof settings) =>
-    capture("setting_toggled", { setting, enabled: !settings[setting] });
+    }[setting];
+    capture("setting_toggled", { setting, enabled: !wasEnabled });
+  };
 
   return (
     <div className="relative flex h-full w-full flex-col gap-4 rounded-md p-2">

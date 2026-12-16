@@ -7,7 +7,6 @@
       "dependencies": {
         "@convex-dev/react-query": "^0.1.0",
         "@posthog/convex": "2",
-        "@posthog/react": "1",
         "@tailwindcss/vite": "^4.3.5",
         "@tanstack/react-devtools": "^0.10.15",
         "@tanstack/react-query": "^5.108.6",
@@ -436,8 +435,6 @@
     "@posthog/convex": ["@posthog/convex@2.4.1", "", { "dependencies": { "@posthog/core": "^1.71.4", "posthog-node": "^5.56.0" }, "peerDependencies": { "convex": "^1.39.0" } }, "sha512-IxwfxS/1qumqtbwXvOKT6Ntq7L0GKWm/y/805qPcOC+hrszEBbqaMJVQXWyVgQ5hD1YLrRplBT/oHcE1gWQoNw=="],
 
     "@posthog/core": ["@posthog/core@1.73.1", "", { "dependencies": { "@posthog/types": "^1.428.2" } }, "sha512-H2R8nVswSH2SJtWgKKcrbM8uCxTSd5TazfFeydvP2FhEqCUquB0eJ/YJRFvPFi9K3YRiRPvxuUBA+i3A+2xICg=="],
-
-    "@posthog/react": ["@posthog/react@1.11.3", "", { "peerDependencies": { "@types/react": ">=16.8.0", "posthog-js": ">=1.257.2", "react": ">=16.8.0" }, "optionalPeers": ["@types/react"] }, "sha512-YqvZb2y9jh/yW0ojUtAns0l4yHWqpu+5UeIBxZlXpyGuWlh8M4siXRMtqhEh1BKfqp6Sq2usdsQCuoUzx1QFWQ=="],
 
     "@posthog/types": ["@posthog/types@1.428.2", "", {}, "sha512-Kq5nLcQ6BZIaDms7hvKYBePVopuCaivYCVu0OWxjRetjav0jjoiYGLMJkRYd5rNDnmYhEoeQ3GWdVdK9z3u0pw=="],
 

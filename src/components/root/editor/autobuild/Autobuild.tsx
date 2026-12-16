@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Checkbox } from "src/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
-import { useCapture, useSessionStorage } from "src/hooks";
-import { posthogLogger } from "src/lib/posthog-logger";
+import { useLatest, useSessionStorage } from "src/hooks";
+import { capture, posthogLogger } from "src/lib/analytics";
 import { SessionStorageKey } from "src/lib/storageKeys";
 import {
   clearGeneratedSchedulesCache,
@@ -42,7 +42,6 @@ type BuildingState =
 function Autobuild() {
   const initialScroll = useRef<number>(0);
   const schedulesCacheKeyRef = useRef<string | null>(null);
-  const capture = useCapture();
   /** when Generate was clicked, to time the generation */
   const generateStartedAtRef = useRef<number | null>(null);
   /** what the user did with the shown results, for analytics */
@@ -107,6 +106,10 @@ function Autobuild() {
     select: (s) => s.sections,
   });
 
+  // read when used, so it never changes the callbacks' identity, which would
+  // re-render every shown schedule
+  const resultCount = useLatest(generatedSchedules?.length ?? 0);
+
   const makeGeneration = useCallback(
     () =>
       postWorkerMessage({
@@ -124,7 +127,7 @@ function Autobuild() {
     const schedulesCacheKey = schedulesCacheKeyRef.current;
 
     capture("autobuild_results_closed", {
-      result_count: generatedSchedules?.length ?? 0,
+      result_count: resultCount.current,
       furthest_index_scrolled: resultsSessionRef.current.furthestIndex,
       schedules_selected: resultsSessionRef.current.selected,
       schedules_saved: resultsSessionRef.current.saved,
@@ -144,7 +147,7 @@ function Autobuild() {
     if (schedulesCacheKey != null) {
       void deleteGeneratedSchedulesCache(schedulesCacheKey);
     }
-  }, [setCacheMetadata, capture, generatedSchedules?.length]);
+  }, [setCacheMetadata, resultCount]);
 
   const onScheduleAction = useCallback(
     (action: "selected" | "saved", index: number, sectionCount: number) => {
@@ -152,14 +155,14 @@ function Autobuild() {
         resultsSessionRef.current.selected += 1;
         capture("autobuild_schedule_selected", {
           result_index: index,
-          result_count: generatedSchedules?.length ?? 0,
+          result_count: resultCount.current,
           section_count: sectionCount,
         });
       } else {
         resultsSessionRef.current.saved += 1;
       }
     },
-    [capture, generatedSchedules?.length],
+    [resultCount],
   );
 
   const onScroll = useCallback(
@@ -239,7 +242,7 @@ function Autobuild() {
       abortController.abort();
       unsub();
     };
-  }, [setCacheMetadata, capture]);
+  }, [setCacheMetadata]);
 
   return (
     <div className="relative box-border flex h-full w-full flex-col items-center gap-2 overflow-x-hidden overflow-y-auto p-2">

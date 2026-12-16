@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
-import { useCapture } from "src/hooks/useCapture";
+import { useLatest } from "src/hooks/useLatest";
+import { capture } from "src/lib/analytics";
 import { getNextAvailableColorIndex } from "src/lib/colors";
 import isValidAdditionToSchedule from "src/lib/schedule/isValidAdditionToSchedule";
 import { searchOfAddedSection } from "src/lib/search-analytics";
@@ -16,7 +17,6 @@ export function useSectionInSearchHelper(
   { resultPosition }: Options = {},
 ) {
   const navigate = useNavigate({ from: "/editor" });
-  const capture = useCapture();
 
   const savedSections = useSearch({
     from: "/editor",
@@ -24,6 +24,12 @@ export function useSectionInSearchHelper(
   });
 
   const { sectionsById } = useSectionStore();
+
+  // read when clicked, so they never change the callbacks' identity
+  const analytics = useLatest({
+    sectionCount: savedSections.length,
+    resultPosition,
+  });
 
   const section = sectionsById.get(sectionId);
   const sections = useMemo(
@@ -56,9 +62,9 @@ export function useSectionInSearchHelper(
       capture("section_added", {
         section_id: section.id,
         course_code: section.code,
-        section_count: savedSections.length + 1,
+        section_count: analytics.current.sectionCount + 1,
         origin: "search",
-        result_position: resultPosition,
+        result_position: analytics.current.resultPosition,
         ...searchOfAddedSection(),
       });
       navigate({
@@ -77,19 +83,12 @@ export function useSectionInSearchHelper(
         }),
       });
     }
-  }, [
-    section,
-    navigate,
-    canAddSection,
-    capture,
-    savedSections.length,
-    resultPosition,
-  ]);
+  }, [section, navigate, canAddSection, analytics]);
 
   const removeSection = useCallback(() => {
     capture("section_removed", {
       section_id: sectionId,
-      section_count: savedSections.length - 1,
+      section_count: analytics.current.sectionCount - 1,
       origin: "search",
     });
     navigate({
@@ -101,7 +100,7 @@ export function useSectionInSearchHelper(
         ),
       }),
     });
-  }, [sectionId, navigate, capture, savedSections.length]);
+  }, [sectionId, navigate, analytics]);
 
   return {
     addSection,

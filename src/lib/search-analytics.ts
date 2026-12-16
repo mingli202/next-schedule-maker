@@ -1,8 +1,7 @@
-import type { QueryKeywordMatch, QueryRule } from "src/lib/schedule/filterDown";
+import { capture } from "src/lib/analytics";
+import type { QueryRule } from "src/lib/schedule/filterDown";
 import { generateId } from "src/lib/utils";
 import type { SearchSectionParams } from "src/types/schedule";
-
-type Capture = (event: string, properties?: Record<string, unknown>) => void;
 
 /** how long a search must stay unchanged to count, live search runs per keystroke */
 const SETTLE_MS = 1500;
@@ -29,7 +28,8 @@ const filterKeys = [
 
 export type SearchResultsSnapshot = {
   search: SearchSectionParams & { excludeInvalid?: boolean };
-  queryMatches: QueryKeywordMatch[];
+  /** the rule each keyword of the general query q matched */
+  queryRules: QueryRule[];
   resultCount: number;
   isLiveSearch: boolean;
 };
@@ -46,7 +46,6 @@ type SettledSearch = {
 let current: SettledSearch | null = null;
 let pending: {
   snapshot: SearchResultsSnapshot;
-  capture: Capture;
   timer: ReturnType<typeof setTimeout>;
 } | null = null;
 
@@ -56,7 +55,8 @@ const filtersUsed = (search: SearchSectionParams) =>
 /** identifies a search, the sections of the schedule excluded */
 const signatureOf = ({ search }: SearchResultsSnapshot) =>
   JSON.stringify([
-    search.q?.trim() ?? "",
+    // untrimmed: the parser treats e.g. "blended " and "blended" differently
+    search.q ?? "",
     ...filterKeys.map((key) => search[key] ?? null),
     search.excludeInvalid ?? false,
   ]);
@@ -69,10 +69,7 @@ const isEmptySearch = ({ search }: SearchResultsSnapshot) =>
  * {@link SETTLE_MS}, or right away when {@link flushSearch} is called, so live
  * search does not capture every keystroke.
  * */
-export function onSearchResults(
-  capture: Capture,
-  snapshot: SearchResultsSnapshot,
-) {
+export function onSearchResults(snapshot: SearchResultsSnapshot) {
   if (pending) {
     clearTimeout(pending.timer);
     pending = null;
@@ -86,7 +83,6 @@ export function onSearchResults(
 
   pending = {
     snapshot,
-    capture,
     timer: setTimeout(flushSearch, SETTLE_MS),
   };
 }
@@ -100,7 +96,7 @@ export function flushSearch() {
     return;
   }
 
-  const { snapshot, capture, timer } = pending;
+  const { snapshot, timer } = pending;
   clearTimeout(timer);
   pending = null;
 
@@ -114,7 +110,7 @@ export function flushSearch() {
 
   const now = Date.now();
   const previous = current;
-  const matchedRules = snapshot.queryMatches.map((match) => match.rule);
+  const matchedRules = snapshot.queryRules;
   const secondsSincePrevious = previous
     ? Math.round((now - previous.settledAt) / 1000)
     : undefined;
@@ -142,10 +138,7 @@ export function flushSearch() {
     search_id: searchId,
     has_query: Boolean(search.q?.trim()),
     matched_rules: matchedRules,
-    keyword_count: snapshot.queryMatches.length,
-    catalog_keywords: snapshot.queryMatches
-      .map((match) => match.keyword)
-      .filter((keyword) => keyword !== undefined),
+    keyword_count: matchedRules.length,
     filters_used: filtersUsed(search),
     result_count: snapshot.resultCount,
     is_zero_results: snapshot.resultCount === 0,

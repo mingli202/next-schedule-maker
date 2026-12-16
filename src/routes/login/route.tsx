@@ -13,12 +13,13 @@ import { useState } from "react";
 import { Button } from "src/components";
 import { Field, FieldGroup, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
-import { useCapture, useFormState } from "src/hooks";
+import { useFormState } from "src/hooks";
 import {
   firebaseErrorCode,
   getAuth,
   provider,
 } from "src/integrations/firebase";
+import { capture } from "src/lib/analytics";
 import { IndexedDbKey } from "src/lib/storageKeys";
 import { indexedDbGet } from "src/lib/store/db";
 import { cn } from "src/lib/utils";
@@ -41,16 +42,14 @@ export const Route = createFileRoute("/login")({
 
 const auth = getAuth();
 
-type Capture = ReturnType<typeof useCapture>;
-
 /**
  * Captures how many schedules saved while logged out are on this device, to
  * know whether people with local schedules go on to log in
  * */
-async function captureLocalSchedulesAtLogin(
-  capture: Capture,
-  properties: { login_method: string; is_signup: boolean },
-) {
+async function captureLocalSchedulesAtLogin(properties: {
+  login_method: string;
+  is_signup: boolean;
+}) {
   const record = await indexedDbGet(
     IndexedDbKey.SAVED_SCHEDULES_STORE,
     IndexedDbKey.SAVED_SCHEDULES_STORE,
@@ -67,7 +66,6 @@ async function captureLocalSchedulesAtLogin(
 
 function RouteComponent() {
   const { isAuthenticated, isLoading } = useConvexAuth();
-  const capture = useCapture();
 
   const [isSignup, setIsSignup] = useState(false);
   const [type, setType] = useState<"password" | "text">("text");
@@ -120,7 +118,7 @@ function RouteComponent() {
     capture(isSignup ? "user_signed_up" : "user_logged_in", {
       login_method: "email",
     });
-    void captureLocalSchedulesAtLogin(capture, {
+    void captureLocalSchedulesAtLogin({
       login_method: "email",
       is_signup: isSignup,
     });
@@ -279,7 +277,7 @@ function RouteComponent() {
             capture(isNewUser ? "user_signed_up" : "user_logged_in", {
               login_method: "google",
             });
-            void captureLocalSchedulesAtLogin(capture, {
+            void captureLocalSchedulesAtLogin({
               login_method: "google",
               is_signup: isNewUser === true,
             });

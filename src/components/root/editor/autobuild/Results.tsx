@@ -31,15 +31,19 @@ type ScheduleAction = (
   sectionCount: number,
 ) => void;
 
+type SaveSchedule = (schedule: SavedSection[], index: number) => void;
+
 const MemoizedSchedule = memo(
   ({
     index,
     schedule,
     onScheduleAction,
+    saveSchedule,
   }: {
     index: number;
     schedule: SavedSection[];
     onScheduleAction: ScheduleAction;
+    saveSchedule: SaveSchedule;
   }) => {
     const navigate = useNavigate({ from: "/editor/autobuild" });
 
@@ -53,24 +57,9 @@ const MemoizedSchedule = memo(
       });
     }, [navigate, schedule, onScheduleAction, index]);
 
-    const { setSavedSchedule } = useSavedSchedule();
-    const sourceKey = useSectionsSourceKey();
-    const semester = useSectionsSemester();
-
     const onScheduleSaved = useCallback(
-      (schedule: SavedSection[]) => {
-        onScheduleAction("saved", index, schedule.length);
-        setSavedSchedule(
-          {
-            sections: schedule,
-            name: "Untitled",
-            source: sourceKey,
-            semester,
-          },
-          { origin: "autobuild", result_index: index },
-        );
-      },
-      [setSavedSchedule, sourceKey, semester, onScheduleAction, index],
+      (schedule: SavedSection[]) => saveSchedule(schedule, index),
+      [saveSchedule, index],
     );
 
     return (
@@ -103,6 +92,28 @@ export default memo(
     onScheduleAction,
     initialScroll,
   }: Props) => {
+    // once for the whole list instead of once per shown schedule, it reads
+    // indexedDb and subscribes to the saved schedules query
+    const { setSavedSchedule } = useSavedSchedule();
+    const sourceKey = useSectionsSourceKey();
+    const semester = useSectionsSemester();
+
+    const saveSchedule = useCallback<SaveSchedule>(
+      (schedule, index) => {
+        onScheduleAction("saved", index, schedule.length);
+        setSavedSchedule(
+          {
+            sections: schedule,
+            name: "Untitled",
+            source: sourceKey,
+            semester,
+          },
+          { origin: "autobuild", result_index: index },
+        );
+      },
+      [setSavedSchedule, sourceKey, semester, onScheduleAction],
+    );
+
     const components: Components<
       {
         sectionId: string;
@@ -132,6 +143,7 @@ export default memo(
               index={index}
               schedule={schedule}
               onScheduleAction={onScheduleAction}
+              saveSchedule={saveSchedule}
             />
           )}
         />
