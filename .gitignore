@@ -140,3 +140,7 @@ thumb
 sketch
 
 # End of https://www.toptal.com/developers/gitignore/api/macos,nextjs,react
+
+# benchmark data and results, see bench/README.md
+/bench/fixtures
+/bench/results

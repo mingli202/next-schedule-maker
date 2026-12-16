@@ -5,7 +5,7 @@ import { Button } from "src/components";
 type CardProps = {
   title: string;
   desc: string;
-  param: "previewSectionId" | "activeSearch" | "excludeInvalid";
+  param: "preview" | "activeSearch" | "excludeInvalid";
   onToggle: () => void;
 };
 export function SettingCard({ title, desc, param, onToggle }: CardProps) {

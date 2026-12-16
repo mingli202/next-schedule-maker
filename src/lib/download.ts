@@ -1,5 +1,3 @@
-import ExcelJS from "exceljs";
-import FileSaver from "file-saver";
 import type { SectionStore } from "src/types";
 import type { SavedSection } from "src/types/schedule";
 import { getColorFromIndex } from "./colors";
@@ -8,6 +6,24 @@ export default async function download(
   sections: SavedSection[],
   sectionById: SectionStore["sectionsById"],
 ) {
+  // ~900 KB, only loaded on export: imported statically it shipped with the
+  // settings page, which is preloaded on hovering its link. It can fail, e.g.
+  // offline: the caller doesn't handle a rejection, the user is told here
+  const libraries = await Promise.all([
+    import("exceljs"),
+    import("file-saver"),
+  ]).catch((err: unknown) => {
+    console.log(err);
+    alert("Failed to download. Try again.");
+    return null;
+  });
+
+  if (!libraries) {
+    return;
+  }
+
+  const [{ default: ExcelJS }, { default: FileSaver }] = libraries;
+
   const workbook = new ExcelJS.Workbook();
 
   workbook.creator = "Unknown";

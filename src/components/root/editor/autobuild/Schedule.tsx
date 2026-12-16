@@ -1,8 +1,8 @@
 import { ChevronRight, Save } from "lucide-react";
 import { Fragment } from "react";
 import { getColorFromIndex } from "src/lib/colors";
-import { useSectionStore } from "src/lib/store/section";
 import { cn } from "src/lib/utils";
+import type { SectionStore } from "src/types";
 import type { SavedSection } from "src/types/schedule";
 import Button from "@/components/Button";
 
@@ -10,6 +10,8 @@ const minWidth = 224;
 
 type Props = {
   schedule: SavedSection[];
+  /** passed down instead of each schedule subscribing to the section store */
+  sectionsById: SectionStore["sectionsById"];
   index: number;
   onScheduleSelected: (schedule: SavedSection[]) => void;
   onScheduleSaved: (schedule: SavedSection[]) => void;
@@ -17,12 +19,11 @@ type Props = {
 
 function Schedule({
   schedule,
+  sectionsById,
   index,
   onScheduleSelected,
   onScheduleSaved,
 }: Props) {
-  const { sectionsById } = useSectionStore();
-
   return (
     <div
       className={cn(

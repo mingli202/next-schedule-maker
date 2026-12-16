@@ -14,8 +14,7 @@ import {
 } from "src/lib/store/db";
 import { onWorkerMessage, postWorkerMessage } from "src/lib/store/worker";
 import { generateId } from "src/lib/utils";
-import type { Code } from "src/types/autobuild";
-import type { SavedSection } from "src/types/schedule";
+import type { Code, GeneratedSchedules } from "src/types/autobuild";
 import { Button, PageLoading } from "@/components";
 import CodesForm from "./CodesForm";
 import Results from "./Results";
@@ -40,7 +39,8 @@ type BuildingState =
     };
 
 function Autobuild() {
-  const initialScroll = useRef<number>(0);
+  /** the index scrolled to when the results were left, restored on return */
+  const [initialScroll, setInitialScroll] = useState(0);
   const schedulesCacheKeyRef = useRef<string | null>(null);
   /** when Generate was clicked, to time the generation */
   const generateStartedAtRef = useRef<number | null>(null);
@@ -50,6 +50,9 @@ function Autobuild() {
   const [buildingState, setBuildingState] = useState<BuildingState>({
     type: "initial-load",
   });
+
+  const [generatedSchedules, setGeneratedSchedules] =
+    useState<GeneratedSchedules | null>(null);
 
   const [options, setOptions] = useSessionStorage<{
     codes: Code[];
@@ -76,7 +79,7 @@ function Autobuild() {
     },
     SessionStorageKey.AUTOBUILDER_GENERATION_CACHE_METADATA,
     (c) => {
-      initialScroll.current = c.lastScrolledIndex;
+      setInitialScroll(c.lastScrolledIndex);
       schedulesCacheKeyRef.current = c.schedulesCacheKey ?? null;
 
       if (c.schedulesCacheKey == null) {
@@ -97,10 +100,6 @@ function Autobuild() {
     },
   );
 
-  const [generatedSchedules, setGeneratedSchedules] = useState<
-    SavedSection[][] | null
-  >(null);
-
   const sections = useSearch({
     from: "/editor/autobuild",
     select: (s) => s.sections,
@@ -108,7 +107,7 @@ function Autobuild() {
 
   // read when used, so it never changes the callbacks' identity, which would
   // re-render every shown schedule
-  const resultCount = useLatest(generatedSchedules?.length ?? 0);
+  const resultCountRef = useLatest(generatedSchedules?.count ?? 0);
 
   const makeGeneration = useCallback(
     () =>
@@ -127,7 +126,7 @@ function Autobuild() {
     const schedulesCacheKey = schedulesCacheKeyRef.current;
 
     capture("autobuild_results_closed", {
-      result_count: resultCount.current,
+      result_count: resultCountRef.current,
       furthest_index_scrolled: resultsSessionRef.current.furthestIndex,
       schedules_selected: resultsSessionRef.current.selected,
       schedules_saved: resultsSessionRef.current.saved,
@@ -135,7 +134,7 @@ function Autobuild() {
     resultsSessionRef.current = { furthestIndex: 0, selected: 0, saved: 0 };
 
     schedulesCacheKeyRef.current = null;
-    initialScroll.current = 0;
+    setInitialScroll(0);
 
     setGeneratedSchedules(null);
     setCacheMetadata({
@@ -147,7 +146,7 @@ function Autobuild() {
     if (schedulesCacheKey != null) {
       void deleteGeneratedSchedulesCache(schedulesCacheKey);
     }
-  }, [setCacheMetadata, resultCount]);
+  }, [setCacheMetadata, resultCountRef]);
 
   const onScheduleAction = useCallback(
     (action: "selected" | "saved", index: number, sectionCount: number) => {
@@ -155,14 +154,14 @@ function Autobuild() {
         resultsSessionRef.current.selected += 1;
         capture("autobuild_schedule_selected", {
           result_index: index,
-          result_count: resultCount.current,
+          result_count: resultCountRef.current,
           section_count: sectionCount,
         });
       } else {
         resultsSessionRef.current.saved += 1;
       }
     },
-    [resultCount],
+    [resultCountRef],
   );
 
   const onScroll = useCallback(
@@ -171,10 +170,14 @@ function Autobuild() {
         resultsSessionRef.current.furthestIndex,
         start,
       );
-      setCacheMetadata((c) => ({
-        schedulesCacheKey: c.schedulesCacheKey,
-        lastScrolledIndex: start,
-      }));
+      setCacheMetadata((c) =>
+        c.lastScrolledIndex === start
+          ? c
+          : {
+              schedulesCacheKey: c.schedulesCacheKey,
+              lastScrolledIndex: start,
+            },
+      );
     },
     [setCacheMetadata],
   );
@@ -194,13 +197,13 @@ function Autobuild() {
       resultsSessionRef.current = { furthestIndex: 0, selected: 0, saved: 0 };
 
       capture("autobuild_schedules_generated", {
-        schedule_count: e.schedules.length,
-        is_zero_results: e.schedules.length === 0,
+        schedule_count: e.schedules.count,
+        is_zero_results: e.schedules.count === 0,
         duration_ms:
           startedAt === null ? undefined : Math.round(Date.now() - startedAt),
       });
       posthogLogger.info("autobuild generation finished", {
-        schedule_count: e.schedules.length,
+        schedule_count: e.schedules.count,
       });
 
       const previousSchedulesCacheKey = schedulesCacheKeyRef.current;
@@ -378,7 +381,7 @@ function Autobuild() {
           onReturn={onReturn}
           onScroll={onScroll}
           onScheduleAction={onScheduleAction}
-          initialScroll={initialScroll.current}
+          initialScroll={initialScroll}
         />
       )}
     </div>

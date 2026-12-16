@@ -11,6 +11,11 @@ export function SearchBar() {
   const formRef = useRef<HTMLFormElement>(null);
   const navigate = useNavigate({ from: "/editor/search" });
 
+  const { q, activeSearch } = useSearch({
+    from: "/editor/search",
+    select: (params) => ({ q: params.q, activeSearch: params.activeSearch }),
+  });
+
   const handleChange = useDebounce(() => {
     if (!formRef.current || !activeSearch) {
       return;
@@ -18,11 +23,6 @@ export function SearchBar() {
 
     formRef.current.requestSubmit();
   }, activeSearchDelayMili);
-
-  const { q, activeSearch } = useSearch({
-    from: "/editor/search",
-    select: (params) => ({ q: params.q, activeSearch: params.activeSearch }),
-  });
 
   const handleSubmit = useCallback(
     (e: SubmitEvent<HTMLFormElement>) => {
@@ -35,9 +35,12 @@ export function SearchBar() {
           ...prev,
           q: inputValue,
         }),
+        // live search submits as the user types, one back button stop for
+        // every pause would make going back useless
+        replace: activeSearch === true,
       });
     },
-    [navigate],
+    [navigate, activeSearch],
   );
 
   return (

@@ -1,122 +1,128 @@
 import type { RefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { onWorkerMessage, postWorkerMessage } from "src/lib/store/worker";
 import View from "@/components/View";
 import type { SavedSection } from "@/types/schedule";
 
 type Props = {
   index: number;
+  /** the row the last schedule started on, shared so rows alternate */
   lastRef: RefObject<number>;
-  pauseRef: RefObject<boolean>;
+  paused: boolean;
 };
 
-export function MovingSchedule({ index, lastRef, pauseRef }: Props) {
+/** px per second of the slowest schedule */
+const MIN_SPEED = 216;
+/** longest time step, e.g. after the tab was in the background */
+const MAX_DT = 0.1;
+
+export function MovingSchedule({ index, lastRef, paused }: Props) {
   const [schedule, setSchedule] = useState<Array<SavedSection>>([]);
-  const isGenerating = useRef(false);
-  const isStopped = useRef(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  const now = useRef<DOMHighResTimeStamp>(0);
-  const speedData = useRef<{ dx: number; x0: number }>({
-    dx: 0,
-    x0: 0,
+  /**
+   * Where the schedule is, kept here instead of read back from the DOM: a read
+   * after the other schedules' writes forces a layout every frame
+   * */
+  const motion = useRef({
+    /** px from the left, null before the first start */
+    x: null as number | null,
+    /** px per second */
+    speed: 0,
+    /** waiting for its next schedule, it does not move meanwhile */
+    isWaiting: false,
+    hasStarted: false,
   });
-  const deltaT = 1 / 120;
-
-  const requestNewSchedule = useCallback(() => {
-    postWorkerMessage({
-      type: "mini-generate",
-      index,
-    });
-  }, [index]);
-
-  const nextFrame = useCallback(
-    (t: DOMHighResTimeStamp) => {
-      if (!ref.current) {
-        return;
-      }
-
-      if (!isStopped.current) {
-        requestAnimationFrame(nextFrame);
-      }
-
-      if (pauseRef.current) {
-        return;
-      }
-
-      const dt = t - now.current;
-
-      if (dt < deltaT * 1000) {
-        return;
-      }
-
-      now.current = t;
-
-      const bounds = ref.current.getBoundingClientRect();
-      const left = bounds.left;
-
-      if (left > window.innerWidth + 50) {
-        isGenerating.current = true;
-        let ind = lastRef.current;
-
-        while (ind === lastRef.current) {
-          ind = Math.floor(Math.random() * 3);
-        }
-        lastRef.current = ind;
-
-        const top = `${[-20, 10, 40][ind] + Math.random() * 10}%`;
-        const zIndex = Math.floor(Math.random() * 1000);
-
-        const dx = 0.03 * (0.5 * Math.random() + 1);
-        const newLeft = -(1200 + Math.random() * 600);
-
-        speedData.current.dx = dx;
-        speedData.current.x0 = newLeft;
-
-        ref.current.style.top = top;
-        ref.current.style.left = `${newLeft}px`;
-        ref.current.style.zIndex = `${zIndex}`;
-        requestNewSchedule();
-      } else if (!isGenerating.current) {
-        ref.current.style.left = `${left + speedData.current.dx / deltaT}px`;
-      }
-    },
-    [lastRef, lastRef.current, pauseRef, requestNewSchedule],
-  );
 
   useEffect(() => {
-    isStopped.current = false;
-
-    const unSub = onWorkerMessage("mini-generate", (e) => {
+    return onWorkerMessage("mini-generate", (e) => {
       if (e.index !== index) {
         return;
       }
       if (e.schedule.length === 0) {
-        requestNewSchedule();
+        postWorkerMessage({ type: "mini-generate", index });
         return;
       }
       setSchedule(e.schedule);
-      isGenerating.current = false;
+      motion.current.isWaiting = false;
     });
+  }, [index]);
 
-    let id: number;
-    let animationId: number;
+  useEffect(() => {
+    const el = ref.current;
+    if (paused || !el) {
+      return;
+    }
 
-    id = window.setTimeout(() => {
-      animationId = requestAnimationFrame(nextFrame);
-    }, 1000 * index);
+    const m = motion.current;
+    let frameId = 0;
+    let last: number | null = null;
+
+    /** sends it back to the left with a new schedule */
+    const restart = () => {
+      let row = lastRef.current;
+      while (row === lastRef.current) {
+        row = Math.floor(Math.random() * 3);
+      }
+      lastRef.current = row;
+
+      m.x = -(1200 + Math.random() * 600);
+      m.speed = MIN_SPEED * (0.5 * Math.random() + 1);
+      m.isWaiting = true;
+
+      el.style.top = `${[-20, 10, 40][row] + Math.random() * 10}%`;
+      el.style.zIndex = `${Math.floor(Math.random() * 1000)}`;
+      el.style.transform = `translate3d(${m.x}px, 0, 0)`;
+      postWorkerMessage({ type: "mini-generate", index });
+    };
+
+    const frame = (t: DOMHighResTimeStamp) => {
+      frameId = requestAnimationFrame(frame);
+      const dt = last === null ? 0 : Math.min((t - last) / 1000, MAX_DT);
+      last = t;
+
+      if (m.x === null) {
+        // it waits offscreen at 110vw and starts once that is past the right
+        // edge + 50px, so screens 500px wide or narrower keep it still
+        if (window.innerWidth * 1.1 > window.innerWidth + 50) {
+          restart();
+        }
+        return;
+      }
+
+      if (m.x > window.innerWidth + 50) {
+        restart();
+        return;
+      }
+
+      if (m.isWaiting) {
+        return;
+      }
+
+      m.x += m.speed * dt;
+      el.style.transform = `translate3d(${m.x}px, 0, 0)`;
+    };
+
+    // the schedules start one after the other, only the first time
+    const timeoutId = window.setTimeout(
+      () => {
+        m.hasStarted = true;
+        frameId = requestAnimationFrame(frame);
+      },
+      m.hasStarted ? 0 : 1000 * index,
+    );
 
     return () => {
-      unSub();
-      isStopped.current = true;
-      clearTimeout(id);
-      cancelAnimationFrame(animationId);
+      clearTimeout(timeoutId);
+      cancelAnimationFrame(frameId);
     };
-  }, [index, requestNewSchedule, nextFrame]);
+  }, [index, lastRef, paused]);
 
   return (
     <div
-      className="absolute left-[110vw] h-160 w-[64.7rem] overflow-hidden shadow-[rgba(0,0,0,0.56)_0px_22px_70px_4px]"
+      className="absolute top-0 left-0 h-160 w-[64.7rem] overflow-hidden shadow-[rgba(0,0,0,0.56)_0px_22px_70px_4px] will-change-transform"
+      // offscreen until it starts, then moved by the animation
+      style={{ transform: "translate3d(110vw, 0, 0)" }}
       ref={ref}
     >
       <View savedSections={schedule} disableControls />

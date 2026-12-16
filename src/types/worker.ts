@@ -1,7 +1,6 @@
 import type { QueryRule } from "src/lib/schedule/filterDown";
 import type { RecordValues, SectionStore } from ".";
-import type { Code } from "./autobuild";
-import type { Section } from "./generated";
+import type { Code, GeneratedSchedules } from "./autobuild";
 import type { SavedSection, SearchSectionParams } from "./schedule";
 
 export const WorkerMessageType = {
@@ -46,13 +45,18 @@ export type WorkerResponse =
   | {
       type: "search";
       requestId: number;
-      sections: Section[];
+      /**
+       * the ids of the matching sections, the main thread has the sections:
+       * cloning them back costs more than the search itself
+       */
+      sectionIds: string[];
       /** the rule each keyword of the general query matched */
       queryRules: QueryRule[];
     }
   | {
       type: "generate";
-      schedules: SavedSection[][];
+      /** its buffer is transferred, not copied */
+      schedules: GeneratedSchedules;
     };
 
 export type WorkerResponseOf<T extends WorkerResponse["type"]> = Extract<

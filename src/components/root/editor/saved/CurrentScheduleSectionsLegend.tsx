@@ -14,11 +14,11 @@ export function CurrentScheduleSectionsLegend() {
   const navigate = useNavigate({ from: "/editor/saved" });
   const { sectionsById } = useSectionStore();
   // read when clicked, so it never changes the callbacks' identity
-  const sectionCount = useLatest(sections.length);
+  const sectionCountRef = useLatest(sections.length);
 
   const clearSections = useCallback(() => {
     capture("schedule_cleared", {
-      section_count: sectionCount.current,
+      section_count: sectionCountRef.current,
       origin: "legend",
     });
     navigate({
@@ -28,13 +28,13 @@ export function CurrentScheduleSectionsLegend() {
         sections: [],
       }),
     });
-  }, [navigate, sectionCount]);
+  }, [navigate, sectionCountRef]);
 
   const removeSection = useCallback(
     (sectionId: string) => {
       capture("section_removed", {
         section_id: sectionId,
-        section_count: Math.max(0, sectionCount.current - 1),
+        section_count: Math.max(0, sectionCountRef.current - 1),
         origin: "legend",
       });
       navigate({
@@ -47,7 +47,7 @@ export function CurrentScheduleSectionsLegend() {
         }),
       });
     },
-    [navigate, sectionCount],
+    [navigate, sectionCountRef],
   );
 
   return (

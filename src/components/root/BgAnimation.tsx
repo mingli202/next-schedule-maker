@@ -4,7 +4,7 @@ import { MovingSchedule } from "./MovingSchedule";
 
 export function BgAnimation() {
   const last = useRef(1);
-  const pause = useRef(false);
+  const [paused, setPaused] = useState(false);
 
   const [vw, setVw] = useState(Infinity);
 
@@ -23,16 +23,14 @@ export function BgAnimation() {
               key={i.toString()}
               index={i}
               lastRef={last}
-              pauseRef={pause}
+              paused={paused}
             />
           ))}
       </div>
       <Button
         className="absolute right-4 bottom-4"
         variant="basic"
-        onClick={() => {
-          pause.current = !pause.current;
-        }}
+        onClick={() => setPaused((p) => !p)}
       >
         Pause Bg
       </Button>

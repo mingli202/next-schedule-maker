@@ -1,85 +1,16 @@
-import generate from "src/components/root/editor/autobuild/generate";
-import { searchSections } from "src/lib/schedule/filterDown";
-import type { SectionStore } from "src/types";
-import type { WorkerMessage, WorkerResponse } from "src/types/worker";
-import miniGenerate from "@/lib/mini-generate";
-
-let sectionStore: SectionStore | null = null;
-
-function messageHandler(
-  e: MessageEvent<WorkerMessage>,
-): WorkerResponse | undefined {
-  const data = e.data;
-
-  switch (data.type) {
-    case "init": {
-      sectionStore = data.sectionStore;
-      break;
-    }
-    case "mini-generate": {
-      if (!sectionStore) {
-        return;
-      }
-
-      const sch = miniGenerate(sectionStore.sectionsById);
-
-      return {
-        type: data.type,
-        schedule: sch,
-        index: data.index,
-      };
-    }
-    case "search": {
-      if (!sectionStore) {
-        return {
-          type: data.type,
-          requestId: data.requestId,
-          sections: [],
-          queryRules: [],
-        };
-      }
-
-      const { sections, queryRules } = searchSections(
-        sectionStore,
-        data.search,
-      );
-
-      return {
-        type: data.type,
-        requestId: data.requestId,
-        sections,
-        queryRules,
-      };
-    }
-    case "generate": {
-      if (!sectionStore) {
-        return {
-          type: data.type,
-          schedules: [],
-        };
-      }
-
-      const schedules = generate(
-        data.codes,
-        data.currentSections,
-        data.useCurrent,
-        data.dayOff,
-        data.time,
-        sectionStore.sectionsById,
-      );
-
-      return {
-        type: data.type,
-        schedules,
-      };
-    }
-  }
-}
+import type { WorkerMessage } from "src/types/worker";
+import { messageHandler } from "./handler";
 
 self.onmessage = (e: MessageEvent<WorkerMessage>) => {
-  const res = messageHandler(e);
+  const res = messageHandler(e.data);
 
-  if (res !== undefined) {
-    self.postMessage(res);
+  if (res === undefined) {
+    return;
   }
+
+  // the generated schedules can be MBs, move their buffer instead of copying
+  self.postMessage(
+    res,
+    res.type === "generate" ? [res.schedules.sections.buffer] : [],
+  );
 };

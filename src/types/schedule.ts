@@ -8,7 +8,7 @@ export type SavedSection = z.infer<typeof SavedSection>;
 
 export const EditorInViewParams = z.object({
   sections: z.array(SavedSection).catch([]),
-  previewSectionId: z.string().optional(),
+  preview: z.boolean().optional(),
   activeSearch: z.boolean().optional(),
   excludeInvalid: z.boolean().optional(),
 });

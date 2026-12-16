@@ -31,6 +31,57 @@ const EMPTY_SECTION_STORE: RawSectionStore = {
   sectionsById: {},
 };
 
+async function fetchSections(storageUrl: string, signal?: AbortSignal) {
+  const res = await fetch(storageUrl, { signal });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch sections (${res.status})`);
+  }
+
+  return SectionByIdSchema.parse(await res.json());
+}
+
+/** Most sources whose sections the server keeps */
+const SERVER_CACHE_SIZE = 4;
+/**
+ * Longest wait for a source's sections on the server: the download is shared
+ * by every request for that source, a hung one would hold them all
+ * */
+const SERVER_FETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * Server only: the sections of each storage URL. Every request has its own
+ * query client, each request downloaded and parsed the whole file again before
+ * it could render. A Convex storage URL is a file that never changes
+ * */
+const serverSections = new Map<
+  string,
+  Promise<RawSectionStore["sectionsById"]>
+>();
+
+function fetchSectionsOnServer(storageUrl: string) {
+  let sections = serverSections.get(storageUrl);
+
+  if (!sections) {
+    // not aborted with a request, other requests may wait for it. On timeout
+    // it rejects and is dropped below, the next request downloads it again
+    sections = fetchSections(
+      storageUrl,
+      AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
+    );
+    serverSections.set(storageUrl, sections);
+    sections.catch(() => serverSections.delete(storageUrl));
+
+    if (serverSections.size > SERVER_CACHE_SIZE) {
+      const oldest = serverSections.keys().next().value;
+      if (oldest !== undefined) {
+        serverSections.delete(oldest);
+      }
+    }
+  }
+
+  return sections;
+}
+
 /**
  * The query options for the sections of the given source.
  * null means there is no official upload yet
@@ -43,15 +94,13 @@ export function sectionStoreQueryOptions(source: SectionsSource | null) {
         return EMPTY_SECTION_STORE;
       }
 
-      const res = await fetch(source.storageUrl, { signal });
-      if (!res.ok) {
-        throw new Error(`Failed to fetch sections (${res.status})`);
-      }
-
       return {
         semester: source.semester,
         filename: source.displayName,
-        sectionsById: SectionByIdSchema.parse(await res.json()),
+        sectionsById:
+          typeof window === "undefined"
+            ? await fetchSectionsOnServer(source.storageUrl)
+            : await fetchSections(source.storageUrl, signal),
       };
     },
     select: toSectionStore,
@@ -67,9 +116,25 @@ export function sectionStoreQueryOptions(source: SectionsSource | null) {
 }
 
 /**
- * module level so react-query memoizes the select result
+ * The store of each fetched data, see {@link toSectionStore}
+ * */
+const sectionStores = new WeakMap<RawSectionStore, SectionStore>();
+
+/**
+ * Builds the store once per fetched data: react-query only memoizes select per
+ * observer, and every useSectionStore() caller is an observer, e.g. every block
+ * of the schedule. Each would build its own Map of every section
  * */
 function toSectionStore(raw: RawSectionStore): SectionStore {
+  let store = sectionStores.get(raw);
+  if (!store) {
+    store = buildSectionStore(raw);
+    sectionStores.set(raw, store);
+  }
+  return store;
+}
+
+function buildSectionStore(raw: RawSectionStore): SectionStore {
   const sections = Object.entries(raw.sectionsById);
 
   return {
@@ -137,13 +202,28 @@ export function useSectionsSemester(): string {
 }
 
 /**
+ * The query options of the official semester history, for the root loader,
+ * {@link useOfficialSemesterHistory} and the query client's defaults.
+ *
+ * Kept even while unused: only the saved schedules use it, with the default
+ * gcTime it was dropped 5 minutes after leaving them, and opening them again
+ * suspended while it was fetched again. It is small.
+ *
+ * The gcTime here only applies to a query built with these options: the query
+ * hydrated from the server render is built with the client's defaults, so it
+ * is also set as this query's default, see router.tsx
+ * */
+export const officialSemesterHistoryQueryOptions = () => ({
+  ...convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
+  gcTime: Infinity,
+});
+
+/**
  * The official uploads, oldest first, to tell which semester the schedules
  * without one are for
  * */
 export function useOfficialSemesterHistory(): OfficialSemesterPeriod[] {
-  return useSuspenseQuery(
-    convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
-  ).data;
+  return useSuspenseQuery(officialSemesterHistoryQueryOptions()).data;
 }
 
 /**

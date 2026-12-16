@@ -1,5 +1,6 @@
 import { Outlet } from "@tanstack/react-router";
-import type { ComponentProps } from "react";
+import { type ComponentProps, Suspense } from "react";
+import { PageLoading } from "src/components";
 import { cn } from "src/lib/utils";
 import { MenuNavBar } from "./MenuNavBar";
 
@@ -15,7 +16,11 @@ export function SidePane({ className, ...props }: Props) {
       {...props}
     >
       <MenuNavBar />
-      <Outlet />
+      {/* a tab that suspends, e.g. on a query that isn't cached, only hides
+          the tab: without it the router's root boundary hides the whole page */}
+      <Suspense fallback={<PageLoading />}>
+        <Outlet />
+      </Suspense>
     </div>
   );
 }

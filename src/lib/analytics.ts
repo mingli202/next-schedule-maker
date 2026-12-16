@@ -140,16 +140,22 @@ function reconcileIdentity(isLoading = false) {
   // what was captured until now belongs to the previous identity
   flushAfterPaint();
 
-  if (authUid) {
-    if (posthog._isIdentified() && posthog.get_distinct_id() !== authUid) {
-      posthog.reset();
+  const uid = authUid;
+  // through run: this is called from React effects outside any error
+  // boundary, a throwing PostHog call (e.g. the private _isIdentified changing
+  // in an update) must not take the page down
+  run((ph) => {
+    if (uid) {
+      if (ph._isIdentified() && ph.get_distinct_id() !== uid) {
+        ph.reset();
+      }
+      // the uid only, no email or name: never send PII to PostHog
+      ph.identify(uid);
+    } else if (ph._isIdentified()) {
+      // signed out: leave the identified session so the next user starts clean
+      ph.reset();
     }
-    // the uid only, no email or name: never send PII to PostHog
-    posthog.identify(authUid);
-  } else if (posthog._isIdentified()) {
-    // signed out: leave the identified session so the next user starts clean
-    posthog.reset();
-  }
+  });
 
   if (isIdentityReconciled) {
     return;
@@ -161,11 +167,13 @@ function reconcileIdentity(isLoading = false) {
   for (const send of pending.splice(0)) {
     run(send);
   }
-  posthog.set_config({ capture_pageview: "history_change" });
-  if (!isLoading) {
-    // PostHog only sends the initial pageview right after `loaded`
-    posthog.capture("$pageview", { title: document.title });
-  }
+  run((ph) => {
+    ph.set_config({ capture_pageview: "history_change" });
+    if (!isLoading) {
+      // PostHog only sends the initial pageview right after `loaded`
+      ph.capture("$pageview", { title: document.title });
+    }
+  });
 }
 
 /**

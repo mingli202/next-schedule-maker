@@ -57,13 +57,13 @@ function ViewWrapper({ ...props }: ComponentProps<"div">) {
   const sections = Route.useSearch({ select: (s) => s.sections });
   const navigate = useNavigate();
   // read when clicked, so it never changes the callback's identity
-  const sectionCount = useLatest(sections?.length ?? 0);
+  const sectionCountRef = useLatest(sections?.length ?? 0);
 
   const onRemoveSectionClicked = useCallback(
     (sectionId: string) => {
       capture("section_removed", {
         section_id: sectionId,
-        section_count: Math.max(0, sectionCount.current - 1),
+        section_count: Math.max(0, sectionCountRef.current - 1),
         origin: "grid",
       });
       navigate({
@@ -76,7 +76,7 @@ function ViewWrapper({ ...props }: ComponentProps<"div">) {
         }),
       });
     },
-    [navigate, sectionCount],
+    [navigate, sectionCountRef],
   );
 
   return (

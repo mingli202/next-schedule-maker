@@ -328,6 +328,15 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
   const [commentsText, setCommentsText] = useState("");
   const { fetchAccessToken } = useAuthFromFirebase();
 
+  // declared before the submit handler that uses it, the React Compiler
+  // skips components using a function before its declaration
+  function clearFile() {
+    setFile(undefined);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
   const {
     msg: res,
     handleSubmit,
@@ -410,13 +419,6 @@ function UploadPdf({ onUploaded }: UploadPdfProps) {
     }
     return { type: "success", msg: "Published as the official data" } as const;
   });
-
-  function clearFile() {
-    setFile(undefined);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  }
 
   function selectFile(next: File | undefined) {
     reset();

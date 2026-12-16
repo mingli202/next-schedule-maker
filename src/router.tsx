@@ -6,6 +6,7 @@ import { NotFound } from "./components/root";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { ConvexClientProvider } from "./integrations/ConvexClientProvider";
 import { captureClientException } from "./lib/analytics";
+import { officialSemesterHistoryQueryOptions } from "./lib/store/section";
 // Import the generated route tree
 import { routeTree } from "./routeTree.gen";
 
@@ -26,6 +27,13 @@ export const getRouter = () => {
         queryFn: convexQueryClient.queryFn(),
       },
     },
+  });
+
+  // the semester history is hydrated from the server render, which builds it
+  // with the defaults: without this it gets the default gcTime, not its own
+  const semesterHistory = officialSemesterHistoryQueryOptions();
+  queryClient.setQueryDefaults(semesterHistory.queryKey, {
+    gcTime: semesterHistory.gcTime,
   });
 
   convexQueryClient.connect(queryClient);

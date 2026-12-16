@@ -423,7 +423,7 @@ function RouteComponent() {
                 to: ".",
                 search: (prev) => ({
                   sections: prev.sections,
-                  previewSectionId: prev.previewSectionId,
+                  preview: prev.preview,
                   activeSearch: prev.activeSearch,
                   excludeInvalid: prev.excludeInvalid,
                 }),
