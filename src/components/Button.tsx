@@ -90,7 +90,7 @@ function Button({
         },
       );
     },
-    [animate, scope.current],
+    [animate, scope],
   );
 
   const updateMousePosition = useCallback(
