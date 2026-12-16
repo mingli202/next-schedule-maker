@@ -16,17 +16,26 @@ function useStorage<T>(
   const onLoadRef = useRef(onLoad);
 
   const [state, setState] = useState<T>(defaultValue);
+  /** the latest value, updates read it instead of writing storage in a state updater */
+  const latestRef = useRef<T>(defaultValue);
 
   const update = useCallback((newValue: T | ((prev: T) => T)) => {
-    setState((prev) => {
-      const nextValue = isFunction(newValue) ? newValue(prev) : newValue;
-      storageRef.current?.setItem(keyRef.current, JSON.stringify(nextValue));
-      return nextValue;
-    });
+    const prev = latestRef.current;
+    const nextValue = isFunction(newValue) ? newValue(prev) : newValue;
+
+    // unchanged: no write, no re-render
+    if (Object.is(nextValue, prev)) {
+      return;
+    }
+
+    latestRef.current = nextValue;
+    storageRef.current?.setItem(keyRef.current, JSON.stringify(nextValue));
+    setState(nextValue);
   }, []);
 
   const remove = useCallback(() => {
     storageRef.current?.removeItem(keyRef.current);
+    latestRef.current = defaultValueRef.current;
     setState(defaultValueRef.current);
   }, []);
 
@@ -51,6 +60,8 @@ function useStorage<T>(
         return defaultValueRef.current;
       }
     })();
+
+    latestRef.current = val;
 
     if (onLoadRef.current) {
       onLoadRef.current(val);

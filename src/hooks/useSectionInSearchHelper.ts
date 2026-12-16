@@ -1,11 +1,23 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useCallback, useMemo } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { createContext, useCallback, useContext } from "react";
 import { useLatest } from "src/hooks/useLatest";
 import { capture } from "src/lib/analytics";
 import { getNextAvailableColorIndex } from "src/lib/colors";
 import isValidAdditionToSchedule from "src/lib/schedule/isValidAdditionToSchedule";
 import { searchOfAddedSection } from "src/lib/search-analytics";
-import { useSectionStore } from "src/lib/store/section";
+import { usePreviewStore } from "src/lib/store/preview";
+import type { Section } from "src/types/generated";
+import type { SavedSection } from "src/types/schedule";
+
+/**
+ * The current schedule, provided once by the search results instead of every
+ * result subscribing to the URL and the section store
+ * */
+export const ScheduleInSearchContext = createContext<{
+  savedSections: SavedSection[];
+  /** the sections of savedSections */
+  scheduleSections: Section[];
+} | null>(null);
 
 type Options = {
   /** 1-based position of the section in the search results, for analytics */
@@ -13,82 +25,63 @@ type Options = {
 };
 
 export function useSectionInSearchHelper(
-  sectionId: string,
+  section: Section,
   { resultPosition }: Options = {},
 ) {
   const navigate = useNavigate({ from: "/editor" });
+  const schedule = useContext(ScheduleInSearchContext);
+  if (!schedule) {
+    throw new Error("useSectionInSearchHelper needs a ScheduleInSearchContext");
+  }
+  const { savedSections, scheduleSections } = schedule;
 
-  const savedSections = useSearch({
-    from: "/editor",
-    select: (p) => p.sections,
-  });
-
-  const { sectionsById } = useSectionStore();
+  const isSectionIncluded = savedSections.some(
+    (s) => s.sectionId === section.id,
+  );
+  const canAddSection = isValidAdditionToSchedule(section, scheduleSections);
 
   // read when clicked, so they never change the callbacks' identity
-  const analytics = useLatest({
+  const analyticsRef = useLatest({
     sectionCount: savedSections.length,
     resultPosition,
   });
 
-  const section = sectionsById.get(sectionId);
-  const sections = useMemo(
-    () =>
-      savedSections
-        .map((s) => sectionsById.get(s.sectionId))
-        .filter((s) => !!s),
-    [savedSections, sectionsById],
-  );
-
-  const isSectionIncluded = useCallback(
-    () => savedSections.some((s) => s.sectionId === section?.id),
-    [savedSections, section],
-  );
-
-  const canAddSection = useCallback(() => {
-    if (!section) {
-      return false;
-    }
-
-    return isValidAdditionToSchedule(section, sections);
-  }, [section, sections]);
-
   const addSection = useCallback(() => {
-    if (!section) {
+    if (!canAddSection) {
       return;
     }
 
-    if (canAddSection()) {
-      capture("section_added", {
-        section_id: section.id,
-        course_code: section.code,
-        section_count: analytics.current.sectionCount + 1,
-        origin: "search",
-        result_position: analytics.current.resultPosition,
-        ...searchOfAddedSection(),
-      });
-      navigate({
-        to: ".",
-        search: (prev) => ({
-          ...prev,
-          sections: [
-            ...prev.sections,
-            {
-              sectionId: section.id,
-              colorIndex: getNextAvailableColorIndex(prev.sections),
-            },
-          ],
-          previewSectionId:
-            prev.previewSectionId === undefined ? undefined : "none",
-        }),
-      });
-    }
-  }, [section, navigate, canAddSection, analytics]);
+    capture("section_added", {
+      section_id: section.id,
+      course_code: section.code,
+      section_count: analyticsRef.current.sectionCount + 1,
+      origin: "search",
+      result_position: analyticsRef.current.resultPosition,
+      ...searchOfAddedSection(),
+    });
+    // the added section is on the schedule now, stop previewing it
+    usePreviewStore.getState().setHoveredSectionId(null);
+    navigate({
+      to: ".",
+      search: (prev) => ({
+        ...prev,
+        sections: [
+          ...prev.sections,
+          {
+            sectionId: section.id,
+            colorIndex: getNextAvailableColorIndex(prev.sections),
+          },
+        ],
+        previewSectionId:
+          prev.previewSectionId === undefined ? undefined : "none",
+      }),
+    });
+  }, [section, navigate, canAddSection, analyticsRef]);
 
   const removeSection = useCallback(() => {
     capture("section_removed", {
-      section_id: sectionId,
-      section_count: analytics.current.sectionCount - 1,
+      section_id: section.id,
+      section_count: analyticsRef.current.sectionCount - 1,
       origin: "search",
     });
     navigate({
@@ -96,11 +89,11 @@ export function useSectionInSearchHelper(
       search: (prev) => ({
         ...prev,
         sections: prev.sections.filter(
-          (section) => section.sectionId !== sectionId,
+          (saved) => saved.sectionId !== section.id,
         ),
       }),
     });
-  }, [sectionId, navigate, analytics]);
+  }, [section.id, navigate, analyticsRef]);
 
   return {
     addSection,

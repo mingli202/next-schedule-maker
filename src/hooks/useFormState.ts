@@ -34,12 +34,18 @@ export function useFormState<T>(
     }
     _isPending.current = true;
     setIsPending(true);
+    // not try/finally: the React Compiler can't compile a try without catch
+    let result: T | undefined | null;
     try {
-      setMessage(await submitHandlerRef.current(e));
-    } finally {
+      result = await submitHandlerRef.current(e);
+    } catch (error) {
       _isPending.current = false;
       setIsPending(false);
+      throw error;
     }
+    _isPending.current = false;
+    setIsPending(false);
+    setMessage(result);
   }, []);
 
   const reset = useCallback(() => setMessage(undefined), []);
