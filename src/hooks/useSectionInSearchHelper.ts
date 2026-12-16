@@ -60,7 +60,7 @@ export function useSectionInSearchHelper(
       ...searchOfAddedSection(),
     });
     // the added section is on the schedule now, stop previewing it
-    usePreviewStore.getState().setHoveredSectionId(null);
+    usePreviewStore.getState().setPreviewedSectionId(null);
     navigate({
       to: ".",
       search: (prev) => ({
@@ -72,9 +72,9 @@ export function useSectionInSearchHelper(
             colorIndex: getNextAvailableColorIndex(prev.sections),
           },
         ],
-        previewSectionId:
-          prev.previewSectionId === undefined ? undefined : "none",
       }),
+      // stay where the result is, on phones the page scrolls
+      resetScroll: false,
     });
   }, [section, navigate, canAddSection, analyticsRef]);
 
@@ -92,6 +92,7 @@ export function useSectionInSearchHelper(
           (saved) => saved.sectionId !== section.id,
         ),
       }),
+      resetScroll: false,
     });
   }, [section.id, navigate, analyticsRef]);
 

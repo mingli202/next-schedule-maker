@@ -1,14 +1,16 @@
 import { create } from "zustand";
 
 /**
- * The search result under the mouse, previewed on the schedule when the
- * preview is on (previewSectionId in the URL). Hovering changes it many times a
- * second, in the URL each change would be a navigation and a history entry
+ * The search result previewed on the schedule when the preview is on
+ * (previewSectionId in the URL, which only says whether it is on): the one
+ * under the mouse, else the last one tapped or whose eye button was clicked.
+ * Hovering changes it many times a second, in the URL each change would be a
+ * navigation and a history entry
  * */
 export const usePreviewStore = create<{
-  hoveredSectionId: string | null;
-  setHoveredSectionId: (sectionId: string | null) => void;
+  previewedSectionId: string | null;
+  setPreviewedSectionId: (sectionId: string | null) => void;
 }>()((set) => ({
-  hoveredSectionId: null,
-  setHoveredSectionId: (hoveredSectionId) => set({ hoveredSectionId }),
+  previewedSectionId: null,
+  setPreviewedSectionId: (previewedSectionId) => set({ previewedSectionId }),
 }));

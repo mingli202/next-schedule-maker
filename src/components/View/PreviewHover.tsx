@@ -3,25 +3,18 @@ import { usePreviewStore } from "src/lib/store/preview";
 import { useSectionStore } from "src/lib/store/section";
 
 export default function PreviewHover() {
-  // undefined when the preview is off
-  const previewSectionId = useSearch({
+  // only whether the preview is on, see usePreviewStore
+  const isPreviewOn = useSearch({
     strict: false,
-    select: (s) => s.previewSectionId,
+    select: (s) => s.previewSectionId !== undefined,
   });
-  const hoveredSectionId = usePreviewStore((s) => s.hoveredSectionId);
+  const previewedSectionId = usePreviewStore((s) => s.previewedSectionId);
 
-  if (previewSectionId === undefined) {
+  if (!isPreviewOn || previewedSectionId === null) {
     return null;
   }
 
-  const sectionId =
-    hoveredSectionId ?? (previewSectionId === "none" ? null : previewSectionId);
-
-  if (sectionId === null) {
-    return null;
-  }
-
-  return <PreviewHoverInner previewSectionId={sectionId} />;
+  return <PreviewHoverInner previewSectionId={previewedSectionId} />;
 }
 
 type PreviewHoverInnerProps = {

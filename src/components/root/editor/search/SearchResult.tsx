@@ -209,27 +209,55 @@ function NoResult() {
 
 const MemoizedSectionCard = memo(
   ({ section, index }: { index: number; section: Section }) => {
-    const setHoveredSectionId = usePreviewStore((s) => s.setHoveredSectionId);
+    const setPreviewedSectionId = usePreviewStore(
+      (s) => s.setPreviewedSectionId,
+    );
     const isHovered = useRef(false);
 
-    const onMouseEnter = useCallback(() => {
-      isHovered.current = true;
-      setHoveredSectionId(section.id);
-    }, [setHoveredSectionId, section.id]);
+    // mouse only: a touch "hovers" on tap and "leaves" on the next one, the
+    // preview of a tapped result has to stay while scrolling to the schedule
+    const onPointerEnter = useCallback(
+      (e: React.PointerEvent) => {
+        if (e.pointerType !== "mouse") {
+          return;
+        }
+        isHovered.current = true;
+        setPreviewedSectionId(section.id);
+      },
+      [setPreviewedSectionId, section.id],
+    );
 
-    const onMouseLeave = useCallback(() => {
-      isHovered.current = false;
-      setHoveredSectionId(null);
-    }, [setHoveredSectionId]);
+    const onPointerLeave = useCallback(
+      (e: React.PointerEvent) => {
+        if (e.pointerType !== "mouse") {
+          return;
+        }
+        isHovered.current = false;
+        setPreviewedSectionId(null);
+      },
+      [setPreviewedSectionId],
+    );
 
-    // scrolled away or the results changed while hovered: no mouse leave
+    // touch screens have no hover: tapping a result previews it
+    const onClick = useCallback(
+      (e: React.MouseEvent) => {
+        // its buttons do their own thing, e.g. add stops previewing it
+        if ((e.target as Element).closest("button")) {
+          return;
+        }
+        setPreviewedSectionId(section.id);
+      },
+      [setPreviewedSectionId, section.id],
+    );
+
+    // scrolled away or the results changed while hovered: no pointer leave
     useEffect(
       () => () => {
         if (isHovered.current) {
-          setHoveredSectionId(null);
+          setPreviewedSectionId(null);
         }
       },
-      [setHoveredSectionId],
+      [setPreviewedSectionId],
     );
 
     return (
@@ -239,8 +267,9 @@ const MemoizedSectionCard = memo(
           footer={
             <SectionCardFooter section={section} resultPosition={index + 1} />
           }
-          onMouseEnter={onMouseEnter}
-          onMouseLeave={onMouseLeave}
+          onPointerEnter={onPointerEnter}
+          onPointerLeave={onPointerLeave}
+          onClick={onClick}
         />
       </div>
     );
@@ -326,15 +355,21 @@ const SectionCardFooter = memo(
       const enabled =
         router.state.location.search.previewSectionId === undefined;
       capture("section_preview_toggled", { enabled });
+      if (enabled) {
+        // previews this section right away, touch screens have no hover
+        usePreviewStore.getState().setPreviewedSectionId(section.id);
+      }
       navigate({
         to: ".",
         search: (prev) => ({
           ...prev,
-          // the hovered section is previewed, see PreviewHover
+          // only on or off, the previewed section is in usePreviewStore
           previewSectionId: enabled ? "none" : undefined,
         }),
+        // stay where the result is, on phones the page scrolls
+        resetScroll: false,
       });
-    }, [router, navigate]);
+    }, [router, navigate, section.id]);
 
     return (
       <div className="flex w-full justify-end">
