@@ -3,10 +3,9 @@ import { usePreviewStore } from "src/lib/store/preview";
 import { useSectionStore } from "src/lib/store/section";
 
 export default function PreviewHover() {
-  // only whether the preview is on, see usePreviewStore
   const isPreviewOn = useSearch({
     strict: false,
-    select: (s) => s.previewSectionId !== undefined,
+    select: (s) => s.preview === true,
   });
   const previewedSectionId = usePreviewStore((s) => s.previewedSectionId);
 

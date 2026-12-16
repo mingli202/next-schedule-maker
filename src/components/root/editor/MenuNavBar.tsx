@@ -4,7 +4,7 @@ import { cn } from "src/lib/utils";
 import Button from "@/components/Button";
 
 const searchFn = (prev: {
-  previewSectionId?: string | undefined;
+  preview?: boolean | undefined;
   sections?: { sectionId: string; colorIndex: number }[] | undefined;
 }) => ({
   ...prev,

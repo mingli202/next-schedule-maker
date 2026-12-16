@@ -110,6 +110,40 @@ export function SearchResult() {
     };
   }, []);
 
+  // a tapped result stays previewed until a tap elsewhere, as when browsers
+  // emulate a mouse leave on the next tap. A mouse only clicks inside the
+  // result it previews, its pointer leave stops the preview
+  useEffect(() => {
+    const { setPreviewedSectionId } = usePreviewStore.getState();
+
+    const onClick = (e: MouseEvent) => {
+      const previewedId = usePreviewStore.getState().previewedSectionId;
+      // keyboard clicks (detail 0) are not taps
+      if (previewedId == null || e.detail === 0) {
+        return;
+      }
+      const tappedId =
+        e.target instanceof Element
+          ? e.target
+              .closest("[data-section-id]")
+              ?.getAttribute("data-section-id")
+          : undefined;
+      if (tappedId !== previewedId) {
+        setPreviewedSectionId(null);
+      }
+    };
+    // capture: before a tapped result previews itself
+    document.addEventListener("click", onClick, true);
+
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      // left the search page: the results it previewed are gone
+      if (usePreviewStore.getState().previewedSectionId != null) {
+        setPreviewedSectionId(null);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const id = nextSearchRequestId();
     latestRequest.current = {
@@ -214,11 +248,12 @@ const MemoizedSectionCard = memo(
     );
     const isHovered = useRef(false);
 
-    // mouse only: a touch "hovers" on tap and "leaves" on the next one, the
-    // preview of a tapped result has to stay while scrolling to the schedule
+    // not touch: a touch "hovers" on tap and "leaves" right after, the
+    // preview of a tapped result has to stay while scrolling to the schedule.
+    // A pen hovers like a mouse
     const onPointerEnter = useCallback(
       (e: React.PointerEvent) => {
-        if (e.pointerType !== "mouse") {
+        if (e.pointerType === "touch") {
           return;
         }
         isHovered.current = true;
@@ -229,7 +264,7 @@ const MemoizedSectionCard = memo(
 
     const onPointerLeave = useCallback(
       (e: React.PointerEvent) => {
-        if (e.pointerType !== "mouse") {
+        if (e.pointerType === "touch") {
           return;
         }
         isHovered.current = false;
@@ -261,7 +296,8 @@ const MemoizedSectionCard = memo(
     );
 
     return (
-      <div className={cn(index !== 0 && "pt-2")}>
+      // data-section-id: a tap inside keeps its preview, see SearchResult
+      <div className={cn(index !== 0 && "pt-2")} data-section-id={section.id}>
         <SectionCard
           section={section}
           footer={
@@ -352,19 +388,19 @@ const SectionCardFooter = memo(
     // a button, not a Link: a Link re-renders and rebuilds its href on every
     // navigation, i.e. on every keystroke with live search
     const togglePreview = useCallback(() => {
-      const enabled =
-        router.state.location.search.previewSectionId === undefined;
+      const enabled = router.state.location.search.preview === undefined;
       capture("section_preview_toggled", { enabled });
-      if (enabled) {
-        // previews this section right away, touch screens have no hover
-        usePreviewStore.getState().setPreviewedSectionId(section.id);
-      }
+      // on: previews this section right away, touch screens have no hover.
+      // Off: nothing stays to show when it is turned on again
+      usePreviewStore
+        .getState()
+        .setPreviewedSectionId(enabled ? section.id : null);
       navigate({
         to: ".",
         search: (prev) => ({
           ...prev,
           // only on or off, the previewed section is in usePreviewStore
-          previewSectionId: enabled ? "none" : undefined,
+          preview: enabled ? true : undefined,
         }),
         // stay where the result is, on phones the page scrolls
         resetScroll: false,

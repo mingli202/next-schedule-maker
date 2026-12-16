@@ -6,6 +6,7 @@ import {
 import { BottomMenu } from "src/components/root/editor/settings/BottomMenu";
 import { SettingCard } from "src/components/root/editor/settings/SettingCard";
 import { capture } from "src/lib/analytics";
+import { usePreviewStore } from "src/lib/store/preview";
 
 export const Route = createFileRoute("/editor/settings")({
   component: RouteComponent,
@@ -21,7 +22,7 @@ function RouteComponent() {
     const s = router.state.location.search;
     const wasEnabled = {
       live_search: s.activeSearch !== undefined,
-      show_preview: s.previewSectionId !== undefined,
+      show_preview: s.preview !== undefined,
       exclude_invalid: s.excludeInvalid !== undefined,
     }[setting];
     capture("setting_toggled", { setting, enabled: !wasEnabled });
@@ -47,13 +48,15 @@ function RouteComponent() {
       <SettingCard
         title="Show preview"
         desc="Preview where the class would be in the schedule when hovering above it. You can also toggle the preview by clicking the eye icon."
-        param="previewSectionId"
+        param="preview"
         onToggle={() => {
           captureToggle("show_preview");
+          // on or off, it starts with nothing previewed
+          usePreviewStore.getState().setPreviewedSectionId(null);
           navigate({
             search: (prev) => ({
               ...prev,
-              previewSectionId: prev.previewSectionId ? undefined : "none",
+              preview: prev.preview ? undefined : true,
             }),
           });
         }}

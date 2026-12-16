@@ -81,7 +81,16 @@ export function MovingSchedule({ index, lastRef, paused }: Props) {
       const dt = last === null ? 0 : Math.min((t - last) / 1000, MAX_DT);
       last = t;
 
-      if (m.x === null || m.x > window.innerWidth + 50) {
+      if (m.x === null) {
+        // it waits offscreen at 110vw and starts once that is past the right
+        // edge + 50px, so screens 500px wide or narrower keep it still
+        if (window.innerWidth * 1.1 > window.innerWidth + 50) {
+          restart();
+        }
+        return;
+      }
+
+      if (m.x > window.innerWidth + 50) {
         restart();
         return;
       }

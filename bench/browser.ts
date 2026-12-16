@@ -457,7 +457,7 @@ const scenarios: Record<string, Scenario> = {
   "search: hover results 10 times (preview on)": async (context) => {
     const { page, cdp } = await newPage(context);
     await page.goto(
-      `${BASE}/editor/search${search({ activeSearch: true, previewSectionId: "none", q: "c" })}`,
+      `${BASE}/editor/search${search({ activeSearch: true, preview: true, q: "c" })}`,
       { waitUntil: "load" },
     );
     const items = page.locator("[data-index]");
