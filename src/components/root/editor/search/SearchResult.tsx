@@ -1,9 +1,4 @@
-import {
-  Link,
-  useNavigate,
-  useRouter,
-  useSearch,
-} from "@tanstack/react-router";
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import {
   Eye,
   Filter,
@@ -22,19 +17,27 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import Button from "src/components/Button";
 import SectionCard from "src/components/SectionCard";
-import { useLatest, useSectionInSearchHelper } from "src/hooks";
+import {
+  ScheduleInSearchContext,
+  useLatest,
+  useSectionInSearchHelper,
+} from "src/hooks";
 import { capture } from "src/lib/analytics";
 import {
   endSearchVisit,
   flushSearch,
   onSearchResults,
 } from "src/lib/search-analytics";
+import { usePreviewStore } from "src/lib/store/preview";
+import { useSectionStore } from "src/lib/store/section";
 import { onWorkerMessage, postWorkerMessage } from "src/lib/store/worker";
 import { cn } from "src/lib/utils";
 import type { Section } from "src/types/generated";
 
 /** ids of the searches sent to the worker, unique across mounts */
 let searchRequestCount = 0;
+// a function: the React Compiler skips components updating module variables
+const nextSearchRequestId = () => ++searchRequestCount;
 
 export function SearchResult() {
   const search = useSearch({
@@ -55,7 +58,9 @@ export function SearchResult() {
       timeEnd: search.timeEnd,
       blended: search.blended,
       honours: search.honours,
-      sections: search.sections,
+      // only searched with excludeInvalid, changing them otherwise is not a
+      // reason to search again
+      sections: search.excludeInvalid ? search.sections : undefined,
       excludeInvalid: search.excludeInvalid,
     }),
   });
@@ -65,8 +70,8 @@ export function SearchResult() {
     select: (search) => search.activeSearch === true,
   });
 
-  const [results, setResults] = useState<Section[]>([]);
-  const isFirstLoading = useRef(true);
+  /** the ids of the matching sections, null until the first search answers */
+  const [resultIds, setResultIds] = useState<string[] | null>(null);
 
   // read when a search is sent, it is not a reason to search again
   const isLiveSearchRef = useLatest(isLiveSearch);
@@ -85,13 +90,12 @@ export function SearchResult() {
         return;
       }
 
-      isFirstLoading.current = false;
-      setResults(e.sections);
+      setResultIds(e.sectionIds);
 
       onSearchResults({
         search: request.search,
         queryRules: e.queryRules,
-        resultCount: e.sections.length,
+        resultCount: e.sectionIds.length,
         isLiveSearch: request.isLiveSearch,
       });
     });
@@ -107,27 +111,20 @@ export function SearchResult() {
   }, []);
 
   useEffect(() => {
-    const id = ++searchRequestCount;
+    const id = nextSearchRequestId();
     latestRequest.current = {
       id,
       search,
       isLiveSearch: isLiveSearchRef.current,
     };
-    postWorkerMessage({
-      type: "search",
-      requestId: id,
-      search: {
-        ...search,
-        sections: search.excludeInvalid ? search.sections : undefined,
-      },
-    });
+    postWorkerMessage({ type: "search", requestId: id, search });
   }, [search, isLiveSearchRef]);
 
-  if (isFirstLoading.current) {
+  if (resultIds === null) {
     return null;
   }
 
-  return <Result sections={results} />;
+  return <Result sectionIds={resultIds} />;
 }
 
 function NoResult() {
@@ -211,41 +208,38 @@ function NoResult() {
 }
 
 const MemoizedSectionCard = memo(
-  ({
-    onHover,
-    section,
-    index,
-  }: {
-    onHover: (sectionId: string) => void;
-    index: number;
-    section: Section;
-  }) => {
-    const mouseOver = useRef(false);
+  ({ section, index }: { index: number; section: Section }) => {
+    const setHoveredSectionId = usePreviewStore((s) => s.setHoveredSectionId);
+    const isHovered = useRef(false);
 
-    const onMouseOver = useCallback(() => {
-      if (mouseOver.current) {
-        return;
-      }
-      mouseOver.current = true;
-      onHover(section.id);
-    }, [onHover, section.id]);
+    const onMouseEnter = useCallback(() => {
+      isHovered.current = true;
+      setHoveredSectionId(section.id);
+    }, [setHoveredSectionId, section.id]);
 
     const onMouseLeave = useCallback(() => {
-      mouseOver.current = false;
-      onHover("none");
-    }, [onHover]);
+      isHovered.current = false;
+      setHoveredSectionId(null);
+    }, [setHoveredSectionId]);
+
+    // scrolled away or the results changed while hovered: no mouse leave
+    useEffect(
+      () => () => {
+        if (isHovered.current) {
+          setHoveredSectionId(null);
+        }
+      },
+      [setHoveredSectionId],
+    );
 
     return (
       <div className={cn(index !== 0 && "pt-2")}>
         <SectionCard
           section={section}
           footer={
-            <SectionCardFooter
-              sectionId={section.id}
-              resultPosition={index + 1}
-            />
+            <SectionCardFooter section={section} resultPosition={index + 1} />
           }
-          onMouseOver={onMouseOver}
+          onMouseEnter={onMouseEnter}
           onMouseLeave={onMouseLeave}
         />
       </div>
@@ -254,24 +248,33 @@ const MemoizedSectionCard = memo(
 );
 
 type ResultProps = {
-  sections: Section[];
+  sectionIds: string[];
 };
 const Result = memo(
-  ({ sections }: ResultProps) => {
-    const navigate = useNavigate({ from: "/editor/search" });
+  ({ sectionIds }: ResultProps) => {
+    // the store's sections: a card whose section is still a result keeps the
+    // same object, so it does not render again
+    const { sectionsById } = useSectionStore();
+    const sections = useMemo(
+      () =>
+        sectionIds
+          .map((id) => sectionsById.get(id))
+          .filter((section) => section !== undefined),
+      [sectionIds, sectionsById],
+    );
 
-    const onHover = useCallback(
-      (sectionId: string) => {
-        navigate({
-          to: ".",
-          search: (prev) => ({
-            ...prev,
-            previewSectionId:
-              prev.previewSectionId === undefined ? undefined : sectionId,
-          }),
-        });
-      },
-      [navigate],
+    const savedSections = useSearch({
+      from: "/editor/search",
+      select: (search) => search.sections,
+    });
+    const schedule = useMemo(
+      () => ({
+        savedSections,
+        scheduleSections: savedSections
+          .map((s) => sectionsById.get(s.sectionId))
+          .filter((section) => section !== undefined),
+      }),
+      [savedSections, sectionsById],
     );
 
     const components = useMemo(
@@ -282,67 +285,67 @@ const Result = memo(
     );
 
     return (
-      <div className="flex-1 overflow-hidden">
-        <Virtuoso
-          components={components}
-          style={{ overflowX: "hidden", width: "100%" }}
-          data={sections}
-          computeItemKey={(_, section) => section.id}
-          overscan={200}
-          itemContent={(index, section) => (
-            <MemoizedSectionCard
-              section={section}
-              index={index}
-              onHover={onHover}
-            />
-          )}
-        />
-      </div>
+      <ScheduleInSearchContext value={schedule}>
+        <div className="flex-1 overflow-hidden">
+          <Virtuoso
+            components={components}
+            style={{ overflowX: "hidden", width: "100%" }}
+            data={sections}
+            computeItemKey={(_, section) => section.id}
+            overscan={200}
+            itemContent={(index, section) => (
+              <MemoizedSectionCard section={section} index={index} />
+            )}
+          />
+        </div>
+      </ScheduleInSearchContext>
     );
   },
   (prevProps, newProps) =>
-    prevProps.sections.length === newProps.sections.length &&
-    newProps.sections.every(
-      (section, index) => prevProps.sections[index].id === section.id,
+    prevProps.sectionIds.length === newProps.sectionIds.length &&
+    newProps.sectionIds.every(
+      (id, index) => prevProps.sectionIds[index] === id,
     ),
 );
 
 const SectionCardFooter = memo(
-  (props: { sectionId: string; resultPosition: number }) => {
-    const { sectionId, resultPosition } = props;
+  (props: { section: Section; resultPosition: number }) => {
+    const { section, resultPosition } = props;
 
     const { addSection, canAddSection, isSectionIncluded, removeSection } =
-      useSectionInSearchHelper(sectionId, { resultPosition });
+      useSectionInSearchHelper(section, { resultPosition });
 
+    const navigate = useNavigate({ from: "/editor/search" });
     // read when clicked instead of subscribing every result to the search
     // params, which change on every keystroke with live search
     const router = useRouter();
 
+    // a button, not a Link: a Link re-renders and rebuilds its href on every
+    // navigation, i.e. on every keystroke with live search
+    const togglePreview = useCallback(() => {
+      const enabled =
+        router.state.location.search.previewSectionId === undefined;
+      capture("section_preview_toggled", { enabled });
+      navigate({
+        to: ".",
+        search: (prev) => ({
+          ...prev,
+          // the hovered section is previewed, see PreviewHover
+          previewSectionId: enabled ? "none" : undefined,
+        }),
+      });
+    }, [router, navigate]);
+
     return (
       <div className="flex w-full justify-end">
-        <Link
-          to="."
-          search={(prev) => ({
-            ...prev,
-            previewSectionId:
-              prev.previewSectionId === undefined ? sectionId : undefined,
-          })}
-          onClick={() =>
-            capture("section_preview_toggled", {
-              enabled:
-                router.state.location.search.previewSectionId === undefined,
-            })
-          }
-        >
-          <Button variant="basic" title="toggle preview">
-            <Eye className="h-5" />
-          </Button>
-        </Link>
-        {canAddSection() ? (
+        <Button variant="basic" title="toggle preview" onClick={togglePreview}>
+          <Eye className="h-5" />
+        </Button>
+        {canAddSection ? (
           <Button variant="basic" onClick={addSection} title="add">
             <Plus className="h-5" />
           </Button>
-        ) : isSectionIncluded() ? (
+        ) : isSectionIncluded ? (
           <Button variant="basic" onClick={removeSection} title="remove">
             <Minus className="h-5" />
           </Button>
