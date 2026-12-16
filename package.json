@@ -54,6 +54,8 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.17",
+    "@babel/preset-typescript": "^7.29.17",
     "@biomejs/biome": "2.4.16",
     "@edge-runtime/vm": "^5.0.0",
     "@happy-dom/global-registrator": "^20.14.6",
