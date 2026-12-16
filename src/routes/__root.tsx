@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { api } from "convex/_generated/api";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { useDataSourceSync } from "src/hooks";
 import { initAnalytics } from "src/lib/analytics";
 import { officialToSource } from "src/lib/store/data-source";
@@ -133,7 +133,13 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 function RootDocument({ children }: { children: React.ReactNode }) {
   useDataSourceSync();
   const data = useSectionStore();
-  postWorkerMessage({ type: "init", sectionStore: data });
+
+  // Only when the store changes, posting copies the whole store to the worker.
+  // A layout effect, not a passive one: it runs before the children's passive
+  // effects, so the worker has the store before e.g. the first search is sent
+  useLayoutEffect(() => {
+    postWorkerMessage({ type: "init", sectionStore: data });
+  }, [data]);
 
   useEffect(() => {
     initAnalytics();
