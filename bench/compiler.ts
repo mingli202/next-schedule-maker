@@ -6,8 +6,9 @@
  * */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-// @ts-expect-error: no types, @babel/core comes with the React Compiler plugin
+// @ts-expect-error: no types
 import { transformSync } from "@babel/core";
+import { reactCompilerPreset } from "@vitejs/plugin-react";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -35,31 +36,28 @@ for (const file of files) {
     configFile: false,
     presets: [
       ["@babel/preset-typescript", { isTSX: true, allExtensions: true }],
-    ],
-    plugins: [
-      [
-        "babel-plugin-react-compiler",
-        {
-          panicThreshold: "none",
-          logger: {
-            logEvent(_: string, event: Record<string, any>) {
-              if (event.kind !== "CompileError") return;
-              const detail = event.detail?.options ?? event.detail ?? {};
-              const line = detail.loc?.start?.line ?? event.fnLoc?.start?.line;
-              const allowed = ALLOWED.some(
-                (a) =>
-                  relative(ROOT, file) === a.file &&
-                  String(detail.reason).startsWith(a.reason),
-              );
-              if (allowed) return;
-              console.log(
-                `${relative(ROOT, file)}:${line ?? "?"}  ${detail.reason ?? "unknown reason"}`,
-              );
-              skipped++;
-            },
+      // the build's preset (vite.config.ts) with the same options, plus the
+      // logger
+      reactCompilerPreset({
+        panicThreshold: "none",
+        logger: {
+          logEvent(_: string | null, event: Record<string, any>) {
+            if (event.kind !== "CompileError") return;
+            const detail = event.detail?.options ?? event.detail ?? {};
+            const line = detail.loc?.start?.line ?? event.fnLoc?.start?.line;
+            const allowed = ALLOWED.some(
+              (a) =>
+                relative(ROOT, file) === a.file &&
+                String(detail.reason).startsWith(a.reason),
+            );
+            if (allowed) return;
+            console.log(
+              `${relative(ROOT, file)}:${line ?? "?"}  ${detail.reason ?? "unknown reason"}`,
+            );
+            skipped++;
           },
         },
-      ],
+      }).preset,
     ],
   });
 }

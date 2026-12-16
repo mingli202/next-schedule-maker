@@ -50,10 +50,13 @@ const text = await Bun.file(FIXTURE_PATH).text();
   } as SectionsSource);
   if (!select) throw new Error("the section store query has no select");
 
-  // every useSectionStore() caller runs the query's select with the same data
+  // every useSectionStore() caller runs the query's select with the same data.
+  // New data each run, as a fetch gives: select may cache its result per data,
+  // the warmup runs would leave only cache hits to measure
   const callers = 50;
   const selects = time(() => {
-    for (let i = 0; i < callers; i++) select(raw);
+    const fetched = { ...raw };
+    for (let i = 0; i < callers; i++) select(fetched);
   });
 
   const store = select(raw) as SectionStore;

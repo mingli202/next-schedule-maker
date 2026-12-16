@@ -183,9 +183,15 @@ type Snapshot = {
   cdp: Record<string, number>;
 };
 
+/**
+ * The counters so far. maxEventMs is a maximum, not a total: it is reset, so
+ * the next snapshot's is the slowest event since this one
+ * */
 async function snapshot(page: Page, cdp: CDPSession): Promise<Snapshot> {
   const inPage = await page.evaluate(() => {
     const perf = (window as unknown as { __PERF__: Snapshot }).__PERF__;
+    const maxEventMs = perf.maxEventMs;
+    perf.maxEventMs = 0;
     const jsBytes = performance
       .getEntriesByType("resource")
       .filter((e) => (e as PerformanceResourceTiming).name.endsWith(".js"))
@@ -195,6 +201,7 @@ async function snapshot(page: Page, cdp: CDPSession): Promise<Snapshot> {
       );
     return {
       ...perf,
+      maxEventMs,
       byName: { ...perf.byName },
       history: history.length,
       jsBytes,
