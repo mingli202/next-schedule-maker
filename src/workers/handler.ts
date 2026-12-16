@@ -6,10 +6,13 @@ import miniGenerate from "@/lib/mini-generate";
 
 let sectionStore: SectionStore | null = null;
 
-function messageHandler(
-  e: MessageEvent<WorkerMessage>,
+/**
+ * Handles a message sent to the worker, the response is posted back. Kept apart
+ * from the worker entry so benchmarks can run it outside a worker.
+ * */
+export function messageHandler(
+  data: WorkerMessage,
 ): WorkerResponse | undefined {
-  const data = e.data;
 
   switch (data.type) {
     case "init": {
@@ -34,7 +37,7 @@ function messageHandler(
         return {
           type: data.type,
           requestId: data.requestId,
-          sections: [],
+          sectionIds: [],
           queryRules: [],
         };
       }
@@ -47,25 +50,18 @@ function messageHandler(
       return {
         type: data.type,
         requestId: data.requestId,
-        sections,
+        sectionIds: sections.map((section) => section.id),
         queryRules,
       };
     }
     case "generate": {
-      if (!sectionStore) {
-        return {
-          type: data.type,
-          schedules: [],
-        };
-      }
-
       const schedules = generate(
         data.codes,
         data.currentSections,
         data.useCurrent,
         data.dayOff,
         data.time,
-        sectionStore.sectionsById,
+        sectionStore?.sectionsById ?? new Map(),
       );
 
       return {
@@ -75,11 +71,3 @@ function messageHandler(
     }
   }
 }
-
-self.onmessage = (e: MessageEvent<WorkerMessage>) => {
-  const res = messageHandler(e);
-
-  if (res !== undefined) {
-    self.postMessage(res);
-  }
-};

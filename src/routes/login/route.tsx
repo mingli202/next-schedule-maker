@@ -1,6 +1,5 @@
 import { useConvexAuth } from "@convex-dev/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
-import { Image } from "@unpic/react";
 import {
   createUserWithEmailAndPassword,
   getAdditionalUserInfo,
@@ -284,7 +283,7 @@ function RouteComponent() {
           }}
           variant="basic"
         >
-          <Image
+          <img
             src="/assets/google icon.png"
             alt="google icon"
             width={20}
