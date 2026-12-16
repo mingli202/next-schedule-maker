@@ -12,6 +12,7 @@ import { useDataSourceSync } from "src/hooks";
 import { initAnalytics } from "src/lib/analytics";
 import { officialToSource } from "src/lib/store/data-source";
 import {
+  officialSemesterHistoryQueryOptions,
   sectionStoreQueryOptions,
   useSectionStore,
 } from "src/lib/store/section";
@@ -121,9 +122,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         convexQuery(api.uploads.queries.getLatestOfficialUploadData, {}),
       ),
       // filters the saved schedules
-      context.queryClient.query(
-        convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
-      ),
+      context.queryClient.query(officialSemesterHistoryQueryOptions()),
     ]);
     await context.queryClient.query(
       sectionStoreQueryOptions(official ? officialToSource(official) : null),

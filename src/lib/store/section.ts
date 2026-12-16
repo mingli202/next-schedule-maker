@@ -202,13 +202,28 @@ export function useSectionsSemester(): string {
 }
 
 /**
+ * The query options of the official semester history, for the root loader,
+ * {@link useOfficialSemesterHistory} and the query client's defaults.
+ *
+ * Kept even while unused: only the saved schedules use it, with the default
+ * gcTime it was dropped 5 minutes after leaving them, and opening them again
+ * suspended while it was fetched again. It is small.
+ *
+ * The gcTime here only applies to a query built with these options: the query
+ * hydrated from the server render is built with the client's defaults, so it
+ * is also set as this query's default, see router.tsx
+ * */
+export const officialSemesterHistoryQueryOptions = () => ({
+  ...convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
+  gcTime: Infinity,
+});
+
+/**
  * The official uploads, oldest first, to tell which semester the schedules
  * without one are for
  * */
 export function useOfficialSemesterHistory(): OfficialSemesterPeriod[] {
-  return useSuspenseQuery(
-    convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
-  ).data;
+  return useSuspenseQuery(officialSemesterHistoryQueryOptions()).data;
 }
 
 /**
