@@ -16,7 +16,9 @@ function PageLoading() {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col items-center justify-center gap-4">
+    // fills its container, not the screen: it is shown inside the side pane,
+    // centered on the screen it was off the pane and clipped
+    <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-4">
       <motion.div
         className="grid grid-cols-3 grid-rows-3 gap-2"
         style={{ perspective: 100 }}
