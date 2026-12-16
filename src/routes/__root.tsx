@@ -202,6 +202,13 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               debug: import.meta.env.DEV,
               // send what was captured before init, e.g. by first render effects
               loaded: onPostHogLoaded,
+
+              // app is very reactive, we don't want to have to watch DOM element changes
+              // the other capture also has what we want to measure
+              autocapture: false,
+              capture_heatmaps: false,
+              disable_session_recording: true,
+              advanced_disable_flags: true
             }}
           >
             {app}
