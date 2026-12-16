@@ -13,7 +13,6 @@ let sectionStore: SectionStore | null = null;
 export function messageHandler(
   data: WorkerMessage,
 ): WorkerResponse | undefined {
-
   switch (data.type) {
     case "init": {
       sectionStore = data.sectionStore;

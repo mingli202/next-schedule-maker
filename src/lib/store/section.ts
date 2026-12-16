@@ -42,6 +42,11 @@ async function fetchSections(storageUrl: string, signal?: AbortSignal) {
 
 /** Most sources whose sections the server keeps */
 const SERVER_CACHE_SIZE = 4;
+/**
+ * Longest wait for a source's sections on the server: the download is shared
+ * by every request for that source, a hung one would hold them all
+ * */
+const SERVER_FETCH_TIMEOUT_MS = 15_000;
 
 /**
  * Server only: the sections of each storage URL. Every request has its own
@@ -57,8 +62,12 @@ function fetchSectionsOnServer(storageUrl: string) {
   let sections = serverSections.get(storageUrl);
 
   if (!sections) {
-    // not aborted with a request, other requests may wait for it
-    sections = fetchSections(storageUrl);
+    // not aborted with a request, other requests may wait for it. On timeout
+    // it rejects and is dropped below, the next request downloads it again
+    sections = fetchSections(
+      storageUrl,
+      AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
+    );
     serverSections.set(storageUrl, sections);
     sections.catch(() => serverSections.delete(storageUrl));
 
