@@ -59,13 +59,15 @@ export function FeedbackDialog() {
       return "Please add your feedback before sending.";
     }
 
+    // outside the try: the React Compiler can't compile optional chaining in it
+    const hasContactInfo = Boolean(contactInfo?.trim());
     try {
       await submitFeedback({
         feedback: trimmedFeedback,
         contactInfo,
       });
       capture("feedback_submitted", {
-        has_contact_info: Boolean(contactInfo?.trim()),
+        has_contact_info: hasContactInfo,
         feedback_length: trimmedFeedback.length,
       });
       setIsSent(true);
