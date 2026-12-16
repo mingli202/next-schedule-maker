@@ -1,16 +1,27 @@
 import { useSearch } from "@tanstack/react-router";
+import { usePreviewStore } from "src/lib/store/preview";
 import { useSectionStore } from "src/lib/store/section";
 
 export default function PreviewHover() {
+  // undefined when the preview is off
   const previewSectionId = useSearch({
     strict: false,
     select: (s) => s.previewSectionId,
   });
+  const hoveredSectionId = usePreviewStore((s) => s.hoveredSectionId);
 
-  if (previewSectionId === undefined || previewSectionId === "none")
+  if (previewSectionId === undefined) {
     return null;
+  }
 
-  return <PreviewHoverInner previewSectionId={previewSectionId} />;
+  const sectionId =
+    hoveredSectionId ?? (previewSectionId === "none" ? null : previewSectionId);
+
+  if (sectionId === null) {
+    return null;
+  }
+
+  return <PreviewHoverInner previewSectionId={sectionId} />;
 }
 
 type PreviewHoverInnerProps = {

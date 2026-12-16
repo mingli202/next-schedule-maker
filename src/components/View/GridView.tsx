@@ -1,4 +1,5 @@
 import { AnimatePresence } from "framer-motion";
+import { useSectionStore } from "src/lib/store/section";
 import type { SavedSection } from "@/types/schedule";
 import SectionBlock from "./SectionBlock";
 
@@ -10,16 +11,26 @@ type Props = {
 };
 
 export default function GridView({ savedSections, ...props }: Props) {
+  // once for the grid instead of once per block
+  const { sectionsById } = useSectionStore();
+
+  const blocks = savedSections.map(({ sectionId, colorIndex }) => {
+    const section = sectionsById.get(sectionId);
+
+    return section ? (
+      <SectionBlock
+        key={sectionId}
+        section={section}
+        colorIndex={colorIndex}
+        {...props}
+      />
+    ) : null;
+  });
+
   return props.disableControls ? (
-    savedSections.map((param) => (
-      <SectionBlock key={param.sectionId} {...param} {...props} />
-    ))
+    blocks
   ) : (
     // TODO: onRemoveSectionClicked
-    <AnimatePresence>
-      {savedSections.map((param) => (
-        <SectionBlock key={param.sectionId} {...param} {...props} />
-      ))}
-    </AnimatePresence>
+    <AnimatePresence>{blocks}</AnimatePresence>
   );
 }
