@@ -1,4 +1,3 @@
-import z from "zod";
 import type { SavedSection } from "@/types/schedule";
 
 const colors = [
@@ -21,11 +20,10 @@ const colors = [
   "#4d4d4d",
 ] as const;
 
-export const SectionColor = z.object({
-  textColor: z.string(),
-  bgColor: z.string(),
-});
-export type SectionColor = z.infer<typeof SectionColor>;
+export type SectionColor = {
+  textColor: string;
+  bgColor: string;
+};
 
 export function getColorFromIndex(colorIndex: number): SectionColor {
   if (colorIndex < 0 || colorIndex >= colors.length) {
