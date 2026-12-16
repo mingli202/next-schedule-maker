@@ -5,7 +5,7 @@ import {
   IndexedDbSchema,
   type IndexedDbStoreName,
 } from "src/types/indexedDb";
-import type { SavedSection } from "src/types/schedule";
+import type { GeneratedSchedules } from "src/types/autobuild";
 import type { z } from "zod";
 import { IndexedDbKey } from "../storageKeys";
 import { newPromiseWithTimeout } from "../timeout";
@@ -326,7 +326,7 @@ export async function getGeneratedSchedulesCache(key: string) {
 
 export async function setGeneratedSchedulesCache(
   key: string,
-  schedules: Array<Array<SavedSection>>,
+  schedules: GeneratedSchedules,
   abortSignal?: AbortSignal,
 ) {
   return indexedDbSet(
