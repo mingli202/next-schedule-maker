@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback } from "react";
 import Button from "src/components/Button";
+import { useCapture } from "src/hooks";
 import { getColorFromIndex } from "src/lib/colors";
 import { useSectionStore } from "src/lib/store/section";
 
@@ -11,8 +12,13 @@ export function CurrentScheduleSectionsLegend() {
   });
   const navigate = useNavigate({ from: "/editor/saved" });
   const { sectionsById } = useSectionStore();
+  const capture = useCapture();
 
   const clearSections = useCallback(() => {
+    capture("schedule_cleared", {
+      section_count: sections.length,
+      origin: "legend",
+    });
     navigate({
       to: ".",
       search: (prev) => ({
@@ -20,10 +26,15 @@ export function CurrentScheduleSectionsLegend() {
         sections: [],
       }),
     });
-  }, [navigate]);
+  }, [navigate, capture, sections.length]);
 
   const removeSection = useCallback(
     (sectionId: string) => {
+      capture("section_removed", {
+        section_id: sectionId,
+        section_count: Math.max(0, sections.length - 1),
+        origin: "legend",
+      });
       navigate({
         to: ".",
         search: (prev) => ({
@@ -34,7 +45,7 @@ export function CurrentScheduleSectionsLegend() {
         }),
       });
     },
-    [navigate],
+    [navigate, capture, sections.length],
   );
 
   return (

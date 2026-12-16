@@ -211,32 +211,132 @@ const domainReg = /^[A-Z]{2,} *[A-Z ]*$/g;
 const dayReg = /^[MTWRF]+ *[MTWRF ]*$/g;
 
 /**
+ * The pattern a keyword of the general query q was matched as
+ * */
+export type QueryRule =
+  | "time"
+  | "days_off"
+  | "code"
+  | "rating"
+  | "score"
+  | "domain"
+  | "blended"
+  | "honours"
+  | "professor"
+  | "title";
+
+export type QueryKeywordMatch = {
+  rule: QueryRule;
+  /**
+   * the keyword itself, only when it is a catalog term (e.g. 603-200,
+   * ENGLISH), see {@link isCatalogTerm}. Never free text or a person's name, so
+   * it can be sent to analytics
+   */
+  keyword?: string;
+};
+
+/**
+ * Whether the keyword, matched as a code or a domain, names something in the
+ * catalog. Only those rules are catalog terms, and their patterns also match
+ * other text, e.g. a prof's name typed in capitals is matched as a domain
+ * */
+const isCatalogTerm = (
+  rule: QueryRule,
+  keyword: string,
+  catalog: () => Iter<Section>,
+) => {
+  if (rule !== "code" && rule !== "domain") return false;
+
+  const words = keyword.split(" ").filter((word) => word !== "");
+  return words.every((word) =>
+    catalog().any((section) =>
+      rule === "code"
+        ? includes(section.code, word)
+        : startsWith(section.domain, word),
+    ),
+  );
+};
+
+/**
+ * The pattern the given keyword of the general query q is matched as
+ * */
+const queryRuleOf = (keyword: string, professors: string[]): QueryRule => {
+  if (keyword.match(timeReg)) return "time";
+  if (keyword.match(dayReg)) return "days_off";
+  if (keyword.match(codeReg)) return "code";
+  if (keyword.startsWith("r>") || keyword.startsWith("r<")) return "rating";
+  if (keyword.startsWith("s>") || keyword.startsWith("s<")) return "score";
+  if (keyword.match(domainReg)) return "domain";
+  if (keyword.toLowerCase() === "blended") return "blended";
+  if (keyword.toLowerCase() === "honours") return "honours";
+
+  // check if user meant to search a professors
+  // Will match if at least one professor is 66% matched
+  if (
+    keyword
+      .split(" ")
+      .some((keyword) =>
+        professors.some((prof) =>
+          prof
+            .split(",")
+            .some(
+              (p) =>
+                p.toLowerCase().includes(keyword.toLowerCase()) &&
+                keyword.length > p.length * (2 / 3),
+            ),
+        ),
+      )
+  ) {
+    return "professor";
+  }
+
+  // if nothing then search title
+  return "title";
+};
+
+/**
  * Filter from a general query q by matching various patterns.
+ * @returns the filtered sections and the pattern each non empty keyword matched
  * */
 const filterByQuery = (
   iter: Iter<Section>,
   q: string,
   professors: string[],
+  /** every section, to tell catalog terms apart */
+  catalog: () => Iter<Section>,
 ) => {
   const keywords = q.split(/, */);
   let tmp = iter;
+  const matches: QueryKeywordMatch[] = [];
 
   for (const keyword of keywords) {
-    const timeMatch = keyword.match(timeReg);
+    const rule = queryRuleOf(keyword, professors);
+
+    const trimmed = keyword.trim();
+    if (trimmed !== "") {
+      matches.push(
+        isCatalogTerm(rule, trimmed, catalog)
+          ? { rule, keyword: trimmed.toUpperCase() }
+          : { rule },
+      );
+    }
+
     // check if time
-    if (timeMatch) {
+    if (rule === "time") {
+      const timeMatch = keyword.match(timeReg);
+      if (!timeMatch) continue;
       tmp = filterByTimeStart(tmp, timeMatch[1]);
       tmp = filterByTimeEnd(tmp, timeMatch[3]);
     }
 
     // check if daysOff
-    else if (keyword.match(dayReg)) {
+    else if (rule === "days_off") {
       for (const k of keyword.split(" ")) {
         tmp = filterByDaysOff(tmp, k);
       }
     }
     // check if code
-    else if (keyword.match(codeReg)) {
+    else if (rule === "code") {
       for (const k of keyword.split(" ")) {
         tmp = filterByCode(tmp, k);
       }
@@ -267,35 +367,20 @@ const filterByQuery = (
     }
 
     // check if domain name
-    else if (keyword.match(domainReg)) {
+    else if (rule === "domain") {
       for (const k of keyword.split(" ")) {
         tmp = filterByDomain(tmp, k);
       }
     }
     // check if honours or blended
-    else if (keyword.toLowerCase() === "blended") {
+    else if (rule === "blended") {
       tmp = filterByBlended(tmp);
-    } else if (keyword.toLowerCase() === "honours") {
+    } else if (rule === "honours") {
       tmp = filterByHonours(tmp);
     }
 
     // check if user meant to search a professors
-    // Will match if at least one professor is 66% matched
-    else if (
-      keyword
-        .split(" ")
-        .some((keyword) =>
-          professors.some((prof) =>
-            prof
-              .split(",")
-              .some(
-                (p) =>
-                  p.toLowerCase().includes(keyword.toLowerCase()) &&
-                  keyword.length > p.length * (2 / 3),
-              ),
-          ),
-        )
-    ) {
+    else if (rule === "professor") {
       for (const k of keyword.split(" ")) {
         tmp = filterByProfessor(tmp, k);
       }
@@ -311,13 +396,29 @@ const filterByQuery = (
     }
   }
 
-  return tmp;
+  return { iter: tmp, matches };
+};
+
+export type SearchSectionsResult = {
+  sections: Section[];
+  /** how each keyword of the general query q was matched, empty without q */
+  queryMatches: QueryKeywordMatch[];
 };
 
 export function filterDown(
   sectionStore: SectionStore,
   search: SearchSectionParams & { sections: SavedSection[] | undefined },
 ): Section[] {
+  return searchSections(sectionStore, search).sections;
+}
+
+/**
+ * {@link filterDown}, also telling how the general query q was matched
+ * */
+export function searchSections(
+  sectionStore: SectionStore,
+  search: SearchSectionParams & { sections: SavedSection[] | undefined },
+): SearchSectionsResult {
   const {
     q,
     course,
@@ -354,13 +455,19 @@ export function filterDown(
     blended === undefined &&
     honours === undefined
   ) {
-    return [];
+    return { sections: [], queryMatches: [] };
   }
 
   let iter = Iter.from(sectionStore.sectionsById.values());
+  let queryMatches: QueryKeywordMatch[] = [];
 
   if (q) {
-    iter = filterByQuery(iter, q, Array.from(sectionStore.professors));
+    ({ iter, matches: queryMatches } = filterByQuery(
+      iter,
+      q,
+      Array.from(sectionStore.professors),
+      () => Iter.from(sectionStore.sectionsById.values()),
+    ));
   }
 
   if (course) {
@@ -427,5 +534,5 @@ export function filterDown(
     iter = iter.filter((s) => isValidAdditionToSchedule(s, fullSections));
   }
 
-  return iter.collect();
+  return { sections: iter.collect(), queryMatches };
 }

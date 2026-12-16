@@ -43,6 +43,9 @@ export function useIndexedDb<T extends IndexedDbStoreName>(
     };
   }, []);
 
+  /**
+   * @returns whether the value was written to indexedDb, resolves once written
+   * */
   const set = useCallback(
     (
       newValue:
@@ -50,7 +53,12 @@ export function useIndexedDb<T extends IndexedDbStoreName>(
         | ((
             prev: IndexedDbRecordWithoutKey<T> | null,
           ) => IndexedDbRecordWithoutKey<T> | null),
-    ) => {
+    ): Promise<boolean> => {
+      let resolve: (written: boolean) => void = () => {};
+      const written = new Promise<boolean>((r) => {
+        resolve = r;
+      });
+
       setValue((prev) => {
         const nextValue = isFunction(newValue) ? newValue(prev) : newValue;
 
@@ -66,12 +74,18 @@ export function useIndexedDb<T extends IndexedDbStoreName>(
               nextValue,
             );
           })
-          .catch((e) => {
-            setError(String(e));
-          });
+          .then(
+            () => resolve(true),
+            (e) => {
+              setError(String(e));
+              resolve(false);
+            },
+          );
 
         return nextValue;
       });
+
+      return written;
     },
     [],
   );

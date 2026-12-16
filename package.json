@@ -15,6 +15,8 @@
   },
   "dependencies": {
     "@convex-dev/react-query": "^0.1.0",
+    "@posthog/convex": "2",
+    "@posthog/react": "1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-devtools": "^0.10.15",
     "@tanstack/react-query": "^5.108.6",
@@ -35,6 +37,7 @@
     "framer-motion": "^12.43.0",
     "lucide-react": "^0.575.0",
     "nitro": "npm:nitro-nightly@v3.0.260603-beta",
+    "posthog-js": "^1.458.9",
     "radix-ui": "^1.8.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

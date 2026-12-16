@@ -5,11 +5,12 @@ import { useMutation, useQuery } from "convex/react";
 import { semesterOfSchedule } from "convex/schedules/semester";
 import type { SavedSchedule, SavedScheduleInput } from "convex/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useIndexedDb } from "src/hooks";
+import { useCapture, useIndexedDb } from "src/hooks";
 import {
   useOfficialSemesterHistory,
   useSectionsSemester,
 } from "src/lib/store/section";
+import { captureClientException, posthogLogger } from "src/lib/posthog-logger";
 import { IndexedDbKey } from "src/lib/storageKeys";
 import { generateId } from "src/lib/utils";
 import type { IndexedDbRecordWithoutKey } from "src/types/indexedDb";
@@ -96,6 +97,7 @@ function pruneResolvedPendingSchedules(
  * */
 export function useSavedSchedule() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const capture = useCapture();
   const semester = useSectionsSemester();
   const officialSemesterHistory = useOfficialSemesterHistory();
 
@@ -105,11 +107,19 @@ export function useSavedSchedule() {
   );
   const pendingDeleteOnCreateRef = useRef(new Set<string>());
 
+  const [isLocalLoaded, setIsLocalLoaded] = useState(false);
   const {
     value: localSavedSchedules,
     set: setLocalSavedSchedules,
     error: localSavedSchedulesError,
-  } = useIndexedDb(IndexedDbKey.SAVED_SCHEDULES_STORE, SAVED_SCHEDULES_KEY);
+  } = useIndexedDb(
+    IndexedDbKey.SAVED_SCHEDULES_STORE,
+    SAVED_SCHEDULES_KEY,
+    () => setIsLocalLoaded(true),
+  );
+
+  /** where the schedules are saved, for analytics */
+  const storage = isAuthenticated ? "cloud" : "local";
 
   const schedulesQuery = useQuery(
     api.schedules.queries.getSchedules,
@@ -178,13 +188,28 @@ export function useSavedSchedule() {
   );
 
   const setSavedSchedule = useCallback(
-    (schedule: SavedScheduleInput) => {
+    /**
+     * @param analytics extra properties of the `schedule_saved` event, e.g.
+     * where the schedule was saved from
+     * */
+    (schedule: SavedScheduleInput, analytics?: Record<string, unknown>) => {
       const name = schedule.name ?? "Untitled";
       const source = schedule.source ?? "default";
 
       if (isLoading) {
         return;
       }
+
+      // captured once saved, a failed cloud save is not a save
+      const captureSaved = () =>
+        capture("schedule_saved", {
+          source,
+          semester: schedule.semester,
+          section_count: schedule.sections.length,
+          is_authenticated: isAuthenticated,
+          storage,
+          ...analytics,
+        });
 
       if (isAuthenticated) {
         const clientScheduleId = generateId();
@@ -208,6 +233,8 @@ export function useSavedSchedule() {
               return;
             }
 
+            captureSaved();
+
             if (pendingDeleteOnCreateRef.current.has(clientScheduleId)) {
               pendingDeleteOnCreateRef.current.delete(clientScheduleId);
               setPendingSchedules((prev) =>
@@ -224,7 +251,13 @@ export function useSavedSchedule() {
               [clientScheduleId]: createdScheduleId,
             }));
           })
-          .catch(() => {
+          .catch((error) => {
+            captureClientException(error, { action: "save_schedule" });
+            posthogLogger.warn("saving schedule to server failed", {
+              source,
+              semester: schedule.semester,
+              section_count: schedule.sections.length,
+            });
             setPendingSchedules((prev) =>
               prev.filter((s) => s.id !== clientScheduleId),
             );
@@ -235,7 +268,7 @@ export function useSavedSchedule() {
       const id = generateId();
       const now = Date.now();
 
-      setLocalSavedSchedules((prev) => {
+      void setLocalSavedSchedules((prev) => {
         const savedSchedules = prev?.savedSchedules ?? [];
 
         return {
@@ -248,14 +281,21 @@ export function useSavedSchedule() {
             },
           ],
         } satisfies IndexedDbRecordWithoutKey<"saved-schedules-store">;
+      }).then((saved) => {
+        // a failed write is lost on reload, it is not a save
+        if (saved) {
+          captureSaved();
+        }
       });
     },
     [
+      capture,
       createSchedule,
       isAuthenticated,
       isLoading,
       removeSchedule,
       setLocalSavedSchedules,
+      storage,
     ],
   );
 
@@ -264,6 +304,11 @@ export function useSavedSchedule() {
       if (isLoading) {
         return;
       }
+
+      capture("saved_schedule_renamed", {
+        is_authenticated: isAuthenticated,
+        storage,
+      });
 
       if (isAuthenticated) {
         if (isPendingOnlyScheduleId(scheduleId)) {
@@ -300,12 +345,14 @@ export function useSavedSchedule() {
       });
     },
     [
+      capture,
       isLoading,
       isAuthenticated,
       isPendingOnlyScheduleId,
       resolveScheduleId,
       updateSchedule,
       setLocalSavedSchedules,
+      storage,
     ],
   );
 
@@ -314,6 +361,11 @@ export function useSavedSchedule() {
       if (isLoading) {
         return;
       }
+
+      capture("saved_schedule_deleted", {
+        is_authenticated: isAuthenticated,
+        storage,
+      });
 
       if (isAuthenticated) {
         if (isPendingOnlyScheduleId(scheduleId)) {
@@ -341,12 +393,14 @@ export function useSavedSchedule() {
       });
     },
     [
+      capture,
       isAuthenticated,
       isLoading,
       isPendingOnlyScheduleId,
       resolveScheduleId,
       removeSchedule,
       setLocalSavedSchedules,
+      storage,
     ],
   );
 
@@ -363,34 +417,43 @@ export function useSavedSchedule() {
     );
   }, [isAuthenticated, schedulesQuery, clientToServerIdMap]);
 
-  const schedules = useMemo(() => {
-    const allSchedules = isAuthenticated
-      ? mergeAuthenticatedSchedules(
-          schedulesQuery,
-          pendingSchedules,
-          clientToServerIdMap,
-        )
-      : localSchedules;
+  const allSchedules = useMemo(
+    () =>
+      isAuthenticated
+        ? mergeAuthenticatedSchedules(
+            schedulesQuery,
+            pendingSchedules,
+            clientToServerIdMap,
+          )
+        : localSchedules,
+    [
+      isAuthenticated,
+      localSchedules,
+      schedulesQuery,
+      clientToServerIdMap,
+      pendingSchedules,
+    ],
+  );
 
-    return allSchedules.filter(
-      (schedule) =>
-        semesterOfSchedule(schedule, officialSemesterHistory) === semester,
-    );
-  }, [
-    isAuthenticated,
-    localSchedules,
-    schedulesQuery,
-    clientToServerIdMap,
-    pendingSchedules,
-    officialSemesterHistory,
-    semester,
-  ]);
+  const schedules = useMemo(
+    () =>
+      allSchedules.filter(
+        (schedule) =>
+          semesterOfSchedule(schedule, officialSemesterHistory) === semester,
+      ),
+    [allSchedules, officialSemesterHistory, semester],
+  );
 
   const isInitialLoading =
     isLoading || (isAuthenticated && schedulesQuery === undefined);
 
   return {
     schedules,
+    /** every saved schedule, of any semester, for analytics */
+    allScheduleCount: allSchedules.length,
+    storage,
+    /** the schedules are loaded, local ones included, for analytics */
+    isFullyLoaded: !isInitialLoading && (isAuthenticated || isLocalLoaded),
     setSavedSchedule,
     deleteSavedSchedule,
     updateSavedScheduleName,

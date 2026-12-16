@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useCapture } from "src/hooks/useCapture";
 import { cn } from "src/lib/utils";
 import {
   HoverCard,
@@ -21,8 +22,18 @@ export const SectionButton = ({
   openDelay?: number;
   closeDelay?: number;
 }) => {
+  const capture = useCapture();
+
   return (
-    <HoverCard openDelay={openDelay ?? 200} closeDelay={closeDelay ?? 200}>
+    <HoverCard
+      openDelay={openDelay ?? 200}
+      closeDelay={closeDelay ?? 200}
+      onOpenChange={(open) => {
+        if (open) {
+          capture("section_diff_viewed");
+        }
+      }}
+    >
       <HoverCardTrigger asChild>
         <p
           className={cn(

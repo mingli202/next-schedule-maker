@@ -35,6 +35,8 @@ type Env = {
   readonly DISCORD_FEEDBACK_WEBHOOK_URL: string | undefined;
   readonly ENV: "DEV" | "PROD";
   readonly FIREBASE_PROJECT_ID: string;
+  readonly POSTHOG_HOST: string | undefined;
+  readonly POSTHOG_PROJECT_TOKEN: string | undefined;
   readonly RATINGS_SCRAPE_SECRET: string;
 };
 

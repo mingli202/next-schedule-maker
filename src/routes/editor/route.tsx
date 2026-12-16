@@ -6,6 +6,7 @@ import {
   SidePane,
   StatusFooter,
 } from "src/components/root/editor";
+import { useCapture } from "src/hooks";
 import { EditorInViewParams } from "@/types/schedule";
 
 export const Route = createFileRoute("/editor")({
@@ -54,9 +55,15 @@ function RouteComponent() {
 function ViewWrapper({ ...props }: ComponentProps<"div">) {
   const sections = Route.useSearch({ select: (s) => s.sections });
   const navigate = useNavigate();
+  const capture = useCapture();
 
   const onRemoveSectionClicked = useCallback(
     (sectionId: string) => {
+      capture("section_removed", {
+        section_id: sectionId,
+        section_count: Math.max(0, (sections?.length ?? 0) - 1),
+        origin: "grid",
+      });
       navigate({
         to: ".",
         search: (prev) => ({
@@ -67,7 +74,7 @@ function ViewWrapper({ ...props }: ComponentProps<"div">) {
         }),
       });
     },
-    [navigate],
+    [navigate, capture, sections?.length],
   );
 
   return (

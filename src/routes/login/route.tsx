@@ -3,6 +3,7 @@ import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { Image } from "@unpic/react";
 import {
   createUserWithEmailAndPassword,
+  getAdditionalUserInfo,
   signInWithEmailAndPassword,
   signInWithPopup,
 } from "firebase/auth";
@@ -12,8 +13,14 @@ import { useState } from "react";
 import { Button } from "src/components";
 import { Field, FieldGroup, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
-import { useFormState } from "src/hooks";
-import { getAuth, provider } from "src/integrations/firebase";
+import { useCapture, useFormState } from "src/hooks";
+import {
+  firebaseErrorCode,
+  getAuth,
+  provider,
+} from "src/integrations/firebase";
+import { IndexedDbKey } from "src/lib/storageKeys";
+import { indexedDbGet } from "src/lib/store/db";
 import { cn } from "src/lib/utils";
 
 export const Route = createFileRoute("/login")({
@@ -34,8 +41,33 @@ export const Route = createFileRoute("/login")({
 
 const auth = getAuth();
 
+type Capture = ReturnType<typeof useCapture>;
+
+/**
+ * Captures how many schedules saved while logged out are on this device, to
+ * know whether people with local schedules go on to log in
+ * */
+async function captureLocalSchedulesAtLogin(
+  capture: Capture,
+  properties: { login_method: string; is_signup: boolean },
+) {
+  const record = await indexedDbGet(
+    IndexedDbKey.SAVED_SCHEDULES_STORE,
+    IndexedDbKey.SAVED_SCHEDULES_STORE,
+  ).catch(() => null);
+  const count = record?.savedSchedules.length ?? 0;
+
+  if (count > 0) {
+    capture("local_schedules_present_at_login", {
+      ...properties,
+      local_schedule_count: count,
+    });
+  }
+}
+
 function RouteComponent() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const capture = useCapture();
 
   const [isSignup, setIsSignup] = useState(false);
   const [type, setType] = useState<"password" | "text">("text");
@@ -66,17 +98,32 @@ function RouteComponent() {
       }
     }
 
+    const onError = (error: unknown) => {
+      capture("login_failed", {
+        login_method: "email",
+        is_signup: isSignup,
+        error_code: firebaseErrorCode(error),
+      });
+      return null;
+    };
+
     const user = isSignup
       ? await createUserWithEmailAndPassword(auth, email, password).catch(
-          () => null,
+          onError,
         )
-      : await signInWithEmailAndPassword(auth, email, password).catch(
-          () => null,
-        );
+      : await signInWithEmailAndPassword(auth, email, password).catch(onError);
 
     if (!user) {
       return "Looks like something went wrong";
     }
+
+    capture(isSignup ? "user_signed_up" : "user_logged_in", {
+      login_method: "email",
+    });
+    void captureLocalSchedulesAtLogin(capture, {
+      login_method: "email",
+      is_signup: isSignup,
+    });
   });
 
   return isLoading ? null : isAuthenticated ? (
@@ -216,7 +263,26 @@ function RouteComponent() {
         <Button
           className="flex items-center gap-2 rounded-full bg-white p-2 text-black opacity-100"
           onClick={async () => {
-            await signInWithPopup(auth, provider);
+            let credential: Awaited<ReturnType<typeof signInWithPopup>>;
+            try {
+              credential = await signInWithPopup(auth, provider);
+            } catch (error) {
+              // includes the user closing the popup (auth/popup-closed-by-user)
+              capture("login_failed", {
+                login_method: "google",
+                error_code: firebaseErrorCode(error),
+              });
+              return;
+            }
+
+            const isNewUser = getAdditionalUserInfo(credential)?.isNewUser;
+            capture(isNewUser ? "user_signed_up" : "user_logged_in", {
+              login_method: "google",
+            });
+            void captureLocalSchedulesAtLogin(capture, {
+              login_method: "google",
+              is_signup: isNewUser === true,
+            });
           }}
           variant="basic"
         >

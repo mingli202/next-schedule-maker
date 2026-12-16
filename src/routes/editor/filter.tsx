@@ -9,6 +9,7 @@ import { Checkbox } from "src/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
 import { Label } from "src/components/ui/label";
+import { useCapture } from "src/hooks";
 import { Iter } from "src/lib/iter";
 import { useSectionStore } from "src/lib/store/section";
 import { SearchSectionParams } from "src/types/schedule";
@@ -23,6 +24,7 @@ function RouteComponent() {
 
   const search = useSearch({ from: "/editor/filter" });
   const navigate = useNavigate({ from: "/editor/filter" });
+  const capture = useCapture();
 
   const [course, setCourse] = useState(search.course ?? "");
   const [domain, setDomain] = useState(search.domain ?? "");
@@ -103,6 +105,22 @@ function RouteComponent() {
       const honours = formData.get("honours")?.toString() === "on";
       const blended = formData.get("blended")?.toString() === "on";
 
+      const isSet = (value: string | undefined) =>
+        value !== undefined && value.trim() !== "";
+      capture("filter_applied", {
+        has_course: isSet(course),
+        has_domain: isSet(domain),
+        has_code: isSet(code),
+        has_title: isSet(title),
+        has_prof: isSet(prof),
+        has_rating: ratingMin !== undefined || ratingMax !== undefined,
+        has_score: scoreMin !== undefined || scoreMax !== undefined,
+        has_time: isSet(timeStart) || isSet(timeEnd),
+        days_off_count: daysOff.length,
+        honours,
+        blended,
+      });
+
       navigate({
         to: "/editor/search",
         search: (prev) => ({
@@ -125,7 +143,7 @@ function RouteComponent() {
         }),
       });
     },
-    [navigate],
+    [navigate, capture],
   );
 
   return (
@@ -401,6 +419,7 @@ function RouteComponent() {
             variant="basic"
             type="reset"
             onClick={() => {
+              capture("filter_cleared");
               navigate({
                 to: ".",
                 search: (prev) => ({

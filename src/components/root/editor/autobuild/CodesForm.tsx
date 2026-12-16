@@ -12,6 +12,7 @@ import {
 import { Checkbox } from "src/components/ui/checkbox";
 import { Field, FieldLabel } from "src/components/ui/field";
 import { Input } from "src/components/ui/input";
+import { useCapture, useDebounce } from "src/hooks";
 import { useSectionStore } from "src/lib/store/section";
 import type { Code } from "src/types/autobuild";
 import Button from "@/components/Button";
@@ -67,6 +68,7 @@ export default function CodesForm({ codes, setCodes, useCurrent }: Props) {
   }, [sectionsById, selectedCodesKey, currentCodesKey, useCurrent]);
 
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const capture = useCapture();
 
   const submit = useCallback(
     (e: SubmitEvent<HTMLFormElement>) => {
@@ -82,20 +84,26 @@ export default function CodesForm({ codes, setCodes, useCurrent }: Props) {
       const newInput = formdata.get("extraCode");
       if (!newInput) return;
       if (!codesDatalist.includes(newInput.toString())) {
+        capture("autobuild_course_add_failed");
         setSubmitError("Invalid code");
         return;
       }
 
+      capture("autobuild_course_added", {
+        course_code: newInput.toString(),
+        course_count: codes.length + 1,
+      });
       setCodes((codes) => [...codes, { code: newInput.toString() }]);
     },
-    [codesDatalist, setCodes],
+    [codesDatalist, setCodes, capture, codes.length],
   );
 
   const onRemove = useCallback(
     (code: Code) => {
+      capture("autobuild_course_removed", { course_code: code.code });
       setCodes((c) => c.filter((_c) => _c.code !== code.code));
     },
-    [setCodes],
+    [setCodes, capture],
   );
 
   return (
@@ -152,6 +160,29 @@ type ACodeFormProps = {
 function ACodeForm(props: ACodeFormProps) {
   const { code, onRemove, setCodes } = props;
   const { sectionsById } = useSectionStore();
+  const capture = useCapture();
+  // range inputs change per keystroke, capture once the user stopped editing
+  const pendingConstraints = useRef(new Set<"teacher" | "rating" | "score">());
+  const capturePendingConstraints = useCallback(() => {
+    for (const constraint of pendingConstraints.current) {
+      capture("autobuild_constraint_set", {
+        constraint,
+        course_code: code.code,
+      });
+    }
+    pendingConstraints.current.clear();
+  }, [capture, code.code]);
+  const flushConstraint = useDebounce(capturePendingConstraints, 500);
+  // the debounce is cancelled on unmount, e.g. removing the course or
+  // generating right after setting a constraint, which still counts
+  useEffect(() => capturePendingConstraints, [capturePendingConstraints]);
+  const captureConstraintSet = useCallback(
+    (constraint: "teacher" | "rating" | "score") => {
+      pendingConstraints.current.add(constraint);
+      flushConstraint();
+    },
+    [flushConstraint],
+  );
 
   const classesForSection = useRef(
     Array.from(sectionsById.values()).filter((cl) => cl.code === code.code),
@@ -171,6 +202,7 @@ function ACodeForm(props: ACodeFormProps) {
 
   const onProfessorClicked = useCallback(
     (prof: string) => {
+      captureConstraintSet("teacher");
       setCodes((codes) =>
         codes.map((c) => {
           if (c.code !== code.code) {
@@ -191,11 +223,12 @@ function ACodeForm(props: ACodeFormProps) {
         }),
       );
     },
-    [setCodes, code.code],
+    [setCodes, code.code, captureConstraintSet],
   );
 
   const onRangeChanged = useCallback(
     (type: "rating" | "score", range: { from: string; to: string }) => {
+      captureConstraintSet(type);
       const min = range.from;
       const max = range.to;
 
@@ -244,7 +277,7 @@ function ACodeForm(props: ACodeFormProps) {
         }),
       );
     },
-    [setCodes, code.code],
+    [setCodes, code.code, captureConstraintSet],
   );
 
   return (

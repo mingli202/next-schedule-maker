@@ -25,18 +25,33 @@ const Footer = memo((props: { returnFn: () => void }) => {
 
 const NoResult = memo(() => <p>No schedule can be made.</p>);
 
+type ScheduleAction = (
+  action: "selected" | "saved",
+  index: number,
+  sectionCount: number,
+) => void;
+
 const MemoizedSchedule = memo(
-  ({ index, schedule }: { index: number; schedule: SavedSection[] }) => {
+  ({
+    index,
+    schedule,
+    onScheduleAction,
+  }: {
+    index: number;
+    schedule: SavedSection[];
+    onScheduleAction: ScheduleAction;
+  }) => {
     const navigate = useNavigate({ from: "/editor/autobuild" });
 
     const onScheduleSelected = useCallback(() => {
+      onScheduleAction("selected", index, schedule.length);
       navigate({
         search: (prev) => ({
           ...prev,
           sections: schedule,
         }),
       });
-    }, [navigate, schedule]);
+    }, [navigate, schedule, onScheduleAction, index]);
 
     const { setSavedSchedule } = useSavedSchedule();
     const sourceKey = useSectionsSourceKey();
@@ -44,14 +59,18 @@ const MemoizedSchedule = memo(
 
     const onScheduleSaved = useCallback(
       (schedule: SavedSection[]) => {
-        setSavedSchedule({
-          sections: schedule,
-          name: "Untitled",
-          source: sourceKey,
-          semester,
-        });
+        onScheduleAction("saved", index, schedule.length);
+        setSavedSchedule(
+          {
+            sections: schedule,
+            name: "Untitled",
+            source: sourceKey,
+            semester,
+          },
+          { origin: "autobuild", result_index: index },
+        );
       },
-      [setSavedSchedule, sourceKey, semester],
+      [setSavedSchedule, sourceKey, semester, onScheduleAction, index],
     );
 
     return (
@@ -71,11 +90,19 @@ type Props = {
   generatedSchedules: SavedSection[][];
   onReturn: () => void;
   onScroll: (topScrollIndex: number) => void;
+  /** a generated schedule was selected or saved, for analytics */
+  onScheduleAction: ScheduleAction;
   initialScroll: number;
 };
 
 export default memo(
-  ({ generatedSchedules, onReturn, onScroll, initialScroll }: Props) => {
+  ({
+    generatedSchedules,
+    onReturn,
+    onScroll,
+    onScheduleAction,
+    initialScroll,
+  }: Props) => {
     const components: Components<
       {
         sectionId: string;
@@ -101,7 +128,11 @@ export default memo(
           rangeChanged={(range) => onScroll(range.startIndex)}
           overscan={200}
           itemContent={(index, schedule) => (
-            <MemoizedSchedule index={index} schedule={schedule} />
+            <MemoizedSchedule
+              index={index}
+              schedule={schedule}
+              onScheduleAction={onScheduleAction}
+            />
           )}
         />
         <Footer returnFn={onReturn} />

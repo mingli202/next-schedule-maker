@@ -1,5 +1,5 @@
 import generate from "src/components/root/editor/autobuild/generate";
-import { filterDown } from "src/lib/schedule/filterDown";
+import { searchSections } from "src/lib/schedule/filterDown";
 import type { SectionStore } from "src/types";
 import type { WorkerMessage, WorkerResponse } from "src/types/worker";
 import miniGenerate from "@/lib/mini-generate";
@@ -33,15 +33,22 @@ function messageHandler(
       if (!sectionStore) {
         return {
           type: data.type,
+          requestId: data.requestId,
           sections: [],
+          queryMatches: [],
         };
       }
 
-      const sections = filterDown(sectionStore, data.search);
+      const { sections, queryMatches } = searchSections(
+        sectionStore,
+        data.search,
+      );
 
       return {
         type: data.type,
+        requestId: data.requestId,
         sections,
+        queryMatches,
       };
     }
     case "generate": {

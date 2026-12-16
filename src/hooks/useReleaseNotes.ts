@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useCapture } from "src/hooks/useCapture";
 import { LocalStorageKey } from "src/lib/storageKeys";
 
 /**
@@ -8,12 +9,14 @@ import { LocalStorageKey } from "src/lib/storageKeys";
 export function useReleaseNotes(version: string | undefined) {
   const key = LocalStorageKey.LAST_SEEN_VERSION;
   const [shouldOpen, setShouldOpen] = useState<boolean>(false);
+  const capture = useCapture();
 
   useEffect(() => {
     if (version && localStorage.getItem(key) !== version) {
+      capture("release_notes_opened", { auto_opened: true });
       setShouldOpen(true);
     }
-  }, [version]);
+  }, [version, capture]);
 
   const close = useCallback(() => {
     setShouldOpen(false);
@@ -23,8 +26,9 @@ export function useReleaseNotes(version: string | undefined) {
   }, [version]);
 
   const open = useCallback(() => {
+    capture("release_notes_opened", { auto_opened: false });
     setShouldOpen(true);
-  }, []);
+  }, [capture]);
 
   return { shouldOpen, open, close } as const;
 }

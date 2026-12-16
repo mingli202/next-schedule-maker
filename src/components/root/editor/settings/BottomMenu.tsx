@@ -1,11 +1,13 @@
 import { Link, useSearch } from "@tanstack/react-router";
 import { Download } from "lucide-react";
 import { Button } from "src/components";
+import { useCapture } from "src/hooks";
 import download from "src/lib/download";
 import { useSectionStore } from "src/lib/store/section";
 
 export function BottomMenu() {
   const { sectionsById } = useSectionStore();
+  const capture = useCapture();
   const sections = useSearch({
     from: "/editor/settings",
     select: (s) => s.sections,
@@ -18,13 +20,26 @@ export function BottomMenu() {
         title="reset everything"
         search={{ sections: [] }}
       >
-        <Button variant="basic" title="Clear everything on the screen">
+        <Button
+          variant="basic"
+          title="Clear everything on the screen"
+          onClick={() =>
+            capture("schedule_cleared", {
+              section_count: sections.length,
+              origin: "reset_url",
+            })
+          }
+        >
           Reset URL
         </Button>
       </Link>
 
       <Button
         onClick={() => {
+          capture("schedule_exported", {
+            format: "xlsx",
+            section_count: sections.length,
+          });
           download(sections, sectionsById);
         }}
         variant="basic"
