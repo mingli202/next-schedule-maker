@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { Image } from "@unpic/react";
 import { cn } from "@/lib/utils";
 import Button from "../Button";
 
@@ -13,7 +12,7 @@ export function Navbar({ className }: React.HTMLAttributes<HTMLDivElement>) {
     >
       <div className="flex items-center justify-between">
         <Link to="/" className="flex h-10 items-center gap-4">
-          <Image src="/assets/logo.png" alt="Logo" width={36} height={36} />
+          <img src="/assets/logo.png" alt="Logo" width={36} height={36} />
           <span className="font-heading text-lg md:text-3xl">
             Dream Builder
           </span>
