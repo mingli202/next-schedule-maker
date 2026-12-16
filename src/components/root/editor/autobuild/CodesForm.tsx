@@ -183,20 +183,20 @@ function ACodeForm(props: ACodeFormProps) {
     [flushConstraint],
   );
 
-  const classesForSection = useRef(
-    Array.from(sectionsById.values()).filter((cl) => cl.code === code.code),
-  );
-
-  const allProfessors = useRef(
-    [
-      ...new Set(
-        classesForSection.current.flatMap((section) =>
-          section.leclabs.map((leclab) => leclab.prof),
+  // memoized, not in refs: useRef's argument runs on every render, and the
+  // React Compiler skips components reading refs during render
+  const allProfessors = useMemo(
+    () =>
+      [
+        ...new Set(
+          Array.from(sectionsById.values())
+            .filter((section) => section.code === code.code)
+            .flatMap((section) => section.leclabs.map((leclab) => leclab.prof)),
         ),
-      ),
-    ]
-      .toSorted()
-      .filter((p) => p !== ""),
+      ]
+        .toSorted()
+        .filter((p) => p !== ""),
+    [sectionsById, code.code],
   );
 
   const onProfessorClicked = useCallback(
@@ -292,7 +292,7 @@ function ACodeForm(props: ACodeFormProps) {
         </Button>
       </div>
       <ACodeTeacherSelection
-        allProfessors={allProfessors.current}
+        allProfessors={allProfessors}
         code={code}
         onProfessorClicked={onProfessorClicked}
       />
