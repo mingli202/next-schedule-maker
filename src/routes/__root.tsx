@@ -115,15 +115,15 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   }),
   loader: async ({ context }) => {
     const [official] = await Promise.all([
-      context.queryClient.ensureQueryData(
+      context.queryClient.query(
         convexQuery(api.uploads.queries.getLatestOfficialUploadData, {}),
       ),
       // filters the saved schedules
-      context.queryClient.ensureQueryData(
+      context.queryClient.query(
         convexQuery(api.uploads.queries.getOfficialSemesterHistory, {}),
       ),
     ]);
-    await context.queryClient.ensureQueryData(
+    await context.queryClient.query(
       sectionStoreQueryOptions(official ? officialToSource(official) : null),
     );
   },
