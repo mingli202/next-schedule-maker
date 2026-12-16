@@ -55,7 +55,8 @@ const filtersUsed = (search: SearchSectionParams) =>
 /** identifies a search, the sections of the schedule excluded */
 const signatureOf = ({ search }: SearchResultsSnapshot) =>
   JSON.stringify([
-    search.q?.trim() ?? "",
+    // untrimmed: the parser treats e.g. "blended " and "blended" differently
+    search.q ?? "",
     ...filterKeys.map((key) => search[key] ?? null),
     search.excludeInvalid ?? false,
   ]);

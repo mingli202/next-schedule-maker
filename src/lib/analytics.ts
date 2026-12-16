@@ -128,7 +128,11 @@ function whenReady(send: Send) {
   pending.push(send);
 }
 
-function reconcileIdentity() {
+/**
+ * @param isLoading whether PostHog is still running its `loaded` callback, it
+ * then sends the initial pageview itself once the callback returns
+ * */
+function reconcileIdentity(isLoading = false) {
   if (!posthog || authUid === undefined) {
     return;
   }
@@ -152,11 +156,54 @@ function reconcileIdentity() {
   }
 
   isIdentityReconciled = true;
-  posthog.set_config({ capture_pageview: "history_change" });
-  posthog.capture("$pageview", { title: document.title });
+  // before the initial pageview: these happened before it was recorded and
+  // may come from an earlier page, they must not get its $pageview_id
   for (const send of pending.splice(0)) {
     run(send);
   }
+  posthog.set_config({ capture_pageview: "history_change" });
+  if (!isLoading) {
+    // PostHog only sends the initial pageview right after `loaded`
+    posthog.capture("$pageview", { title: document.title });
+  }
+}
+
+/**
+ * Sends what waits for a paint before the path changes: PostHog captures the
+ * new page's $pageview right after, and these belong to the page they
+ * happened on. Routers write the history after the click handler that
+ * captured, but before the next paint.
+ * */
+function flushBeforeNavigation() {
+  const isPathChanging = (url: string | URL | null | undefined) => {
+    if (url == null) {
+      return false;
+    }
+    try {
+      return new URL(url, location.href).pathname !== location.pathname;
+    } catch {
+      return false;
+    }
+  };
+
+  for (const method of ["pushState", "replaceState"] as const) {
+    const original = history[method];
+    history[method] = function (
+      this: History,
+      data: unknown,
+      unused: string,
+      url?: string | URL | null,
+    ) {
+      // search params change on every keystroke, only a new page flushes
+      if (isPathChanging(url)) {
+        flushAfterPaint();
+      }
+      original.call(this, data, unused, url);
+    };
+  }
+
+  // registered before PostHog's listener, so it runs before its $pageview
+  window.addEventListener("popstate", flushAfterPaint, { capture: true });
 }
 
 /**
@@ -184,6 +231,7 @@ export function initAnalytics() {
       flushAfterPaint();
     }
   });
+  flushBeforeNavigation();
 
   const load = () => {
     import("posthog-js")
@@ -192,7 +240,7 @@ export function initAnalytics() {
           ...config,
           loaded: () => {
             posthog = instance;
-            reconcileIdentity();
+            reconcileIdentity(true);
           },
         });
       })
@@ -216,6 +264,11 @@ export function initAnalytics() {
  * @param uid the Firebase uid, null when signed out
  * */
 export function setAnalyticsUser(uid: string | null) {
+  // what was queued belongs to the previous user, PostHog would send it as
+  // the new one. Queued while auth was loading belongs to the first identity
+  if (authUid !== undefined && authUid !== uid) {
+    pending.length = 0;
+  }
   authUid = uid;
   reconcileIdentity();
 }
@@ -229,9 +282,17 @@ export function capture(event: string, properties?: Properties) {
     return;
   }
 
-  // sent later, keep when it happened
+  // sent later, keep when and where it happened: PostHog reads the URL when
+  // sending. The hash is left out, as PostHog does (disable_capture_url_hashes)
   const timestamp = new Date();
-  whenReady((posthog) => posthog.capture(event, properties, { timestamp }));
+  const page = {
+    $current_url: location.origin + location.pathname + location.search,
+    $host: location.host,
+    $pathname: location.pathname,
+  };
+  whenReady((posthog) =>
+    posthog.capture(event, { ...page, ...properties }, { timestamp }),
+  );
 }
 
 type LogAttributes = Record<string, string | number | boolean>;
