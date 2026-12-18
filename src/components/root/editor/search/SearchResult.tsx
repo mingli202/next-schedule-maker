@@ -312,6 +312,8 @@ const MemoizedSectionCard = memo(
   },
 );
 
+const EmptyPlaceholder = () => <NoResult />;
+
 type ResultProps = {
   sectionIds: string[];
 };
@@ -344,7 +346,7 @@ const Result = memo(
 
     const components = useMemo(
       () => ({
-        EmptyPlaceholder: () => <NoResult />,
+        EmptyPlaceholder,
       }),
       [],
     );
