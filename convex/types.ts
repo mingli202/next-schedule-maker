@@ -35,6 +35,8 @@ export const SavedScheduleInput = v.object({
 });
 
 export const UploadData = v.object({
+  /** the sections file, served CDN-cached at /api/sections/<storageId> */
+  storageId: v.id("_storage"),
   storageUrl: v.string(),
   semester: v.string(),
   displayName: v.string(),

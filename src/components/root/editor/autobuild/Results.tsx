@@ -86,6 +86,9 @@ const MemoizedSchedule = memo(
   },
 );
 
+const EmptyPlaceholder = () => <NoResult />;
+const Header = (count: number) => () => <div>{count} schedules generated</div>;
+
 type Props = {
   generatedSchedules: GeneratedSchedules;
   onReturn: () => void;
@@ -128,8 +131,8 @@ export default memo(
 
     const components: Components = useMemo(
       () => ({
-        EmptyPlaceholder: () => <NoResult />,
-        Header: () => <div>{generatedSchedules.count} schedules generated</div>,
+        EmptyPlaceholder,
+        Header: Header(generatedSchedules.count),
       }),
       [generatedSchedules.count],
     );

@@ -821,3 +821,70 @@ describe("deleteUserUpload", () => {
     });
   });
 });
+
+describe("getSectionsUrl", () => {
+  test("serves the file of an upload only", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice", "admin");
+    await upload(alice);
+    const [{ storageId, storageUrl }] = await alice.query(
+      api.uploads.queries.getUserUploads,
+    );
+
+    expect(
+      await t.query(api.uploads.queries.getSectionsUrl, { storageId }),
+    ).toBe(storageUrl);
+
+    const unrelated = await t.run((ctx) => ctx.storage.store(new Blob(["{}"])));
+    expect(
+      await t.query(api.uploads.queries.getSectionsUrl, {
+        storageId: unrelated,
+      }),
+    ).toBeNull();
+    expect(
+      await t.query(api.uploads.queries.getSectionsUrl, {
+        storageId: "not-an-id",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("getSectionsUrl after a refresh", () => {
+  test("serves the replaced file until it is deleted", async () => {
+    const t = setup();
+    const alice = await seedUser(t, "alice", "admin");
+    await upload(alice);
+    const [{ storageId: replaced, storageUrl }] = await alice.query(
+      api.uploads.queries.getUserUploads,
+    );
+
+    backendMock.mockImplementation(async (input) =>
+      Response.json(
+        String(input).endsWith("/ratings/scrape")
+          ? [rating("Smith, Alice")]
+          : PARSED,
+      ),
+    );
+    await upload(alice, { updateRatings: true });
+    const [{ storageId: current }] = await alice.query(
+      api.uploads.queries.getUserUploads,
+    );
+    expect(current).not.toBe(replaced);
+
+    expect(
+      await t.query(api.uploads.queries.getSectionsUrl, {
+        storageId: replaced,
+      }),
+    ).toBe(storageUrl);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(
+      await t.query(api.uploads.queries.getSectionsUrl, {
+        storageId: replaced,
+      }),
+    ).toBeNull();
+    expect(
+      await t.run((ctx) => ctx.db.query("replacedSections").collect()),
+    ).toHaveLength(0);
+  });
+});

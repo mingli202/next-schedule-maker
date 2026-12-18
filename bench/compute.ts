@@ -8,7 +8,7 @@
 import { serialize } from "bun:jsc";
 import { existsSync } from "node:fs";
 import { sectionStoreQueryOptions } from "src/lib/store/section";
-import type { SectionsSource } from "src/lib/store/data-source";
+import { officialToSource } from "src/lib/store/data-source";
 import { SectionByIdSchema, type SectionStore } from "src/types";
 import type { Section } from "src/types/generated";
 import type { WorkerMessage, WorkerResponse } from "src/types/worker";
@@ -17,6 +17,7 @@ import {
   count,
   FIXTURE_PATH,
   kb,
+  UPLOAD_PATH,
   labelArg,
   mb,
   ms,
@@ -26,8 +27,13 @@ import {
   time,
 } from "./lib";
 
-if (!existsSync(FIXTURE_PATH)) {
+if (!existsSync(FIXTURE_PATH) || !existsSync(UPLOAD_PATH)) {
   console.error("Missing fixture, run `bun run bench:fixture` first");
+  process.exit(1);
+}
+const upload = await Bun.file(UPLOAD_PATH).json();
+if (!upload.storageId) {
+  console.error("Outdated fixture, run `bun run bench:fixture` again");
   process.exit(1);
 }
 
@@ -44,10 +50,7 @@ const text = await Bun.file(FIXTURE_PATH).text();
     filename: "bench",
     sectionsById: zod.result,
   };
-  const { select } = sectionStoreQueryOptions({
-    id: "bench",
-    storageUrl: "bench",
-  } as SectionsSource);
+  const { select } = sectionStoreQueryOptions(officialToSource(upload));
   if (!select) throw new Error("the section store query has no select");
 
   // every useSectionStore() caller runs the query's select with the same data.

@@ -9,6 +9,16 @@ import { captureClientException } from "./lib/analytics";
 import { officialSemesterHistoryQueryOptions } from "./lib/store/section";
 // Import the generated route tree
 import { routeTree } from "./routeTree.gen";
+import type { ConvexReactClient } from "convex/react";
+import type { JSX } from "react";
+
+const Wrap =
+  (convexClient: ConvexReactClient) =>
+  ({ children }: { children: JSX.Element }) => (
+    <ConvexClientProvider client={convexClient}>
+      <TooltipProvider>{children}</TooltipProvider>
+    </ConvexClientProvider>
+  );
 
 // Create a new router instance
 export const getRouter = () => {
@@ -53,11 +63,7 @@ export const getRouter = () => {
     defaultErrorComponent: ({ error }) => <ErrorComponent error={error} />,
     defaultStructuralSharing: true,
 
-    Wrap: ({ children }) => (
-      <ConvexClientProvider client={convexQueryClient.convexClient}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </ConvexClientProvider>
-    ),
+    Wrap: Wrap(convexQueryClient.convexClient),
   });
   setupRouterSsrQueryIntegration({
     router,

@@ -56,7 +56,17 @@ const schema = defineSchema({
     parserVersion: v.optional(v.number()),
     storageId: v.id("_storage"),
     deleteScheduleId: v.optional(v.id("_scheduled_functions")),
-  }).index("by_hash_parserVersion", ["hash", "parserVersion"]),
+  })
+    .index("by_hash_parserVersion", ["hash", "parserVersion"])
+    .index("by_storageId", ["storageId"]),
+
+  /**
+   * Sections files a refresh replaced, still served at /api/sections until
+   * their deletion, see REPLACED_SECTIONS_TTL
+   * */
+  replacedSections: defineTable({
+    storageId: v.id("_storage"),
+  }).index("by_storageId", ["storageId"]),
 
   ratings: defineTable(Rating).index("by_prof", ["prof"]),
 

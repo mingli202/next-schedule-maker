@@ -1,3 +1,4 @@
+import { v } from "convex/values";
 import { query, QueryCtx } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { OfficialUploadData, UploadData, UserUploadData } from "../types";
@@ -149,6 +150,35 @@ async function getUploadData(
   return {
     displayName: userOrOfficialUpload.displayName,
     semester: upload.semester,
+    storageId: upload.storageId,
     storageUrl,
   } satisfies UploadData;
 }
+
+/**
+ * The download URL of an upload's sections file, or of one a refresh replaced
+ * and that is not deleted yet. null for any other id. For the CDN-cached
+ * /api/sections/<storageId> route: only these files can be served through it
+ * */
+export const getSectionsUrl = query({
+  args: { storageId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const storageId = ctx.db.system.normalizeId("_storage", args.storageId);
+    if (!storageId) {
+      return null;
+    }
+
+    const [upload, replaced] = await Promise.all([
+      ctx.db
+        .query("uploads")
+        .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+        .first(),
+      ctx.db
+        .query("replacedSections")
+        .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+        .first(),
+    ]);
+
+    return upload || replaced ? ctx.storage.getUrl(storageId) : null;
+  },
+});

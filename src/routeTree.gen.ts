@@ -19,6 +19,7 @@ import { Route as EditorFilterRouteImport } from './routes/editor/filter'
 import { Route as EditorSavedRouteImport } from './routes/editor/saved'
 import { Route as EditorSearchRouteImport } from './routes/editor/search'
 import { Route as EditorSettingsRouteImport } from './routes/editor/settings'
+import { Route as ApiSectionsStorageIdRouteImport } from './routes/api/sections.$storageId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -70,6 +71,11 @@ const EditorSettingsRoute = EditorSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => EditorRouteRoute,
 } as any)
+const ApiSectionsStorageIdRoute = ApiSectionsStorageIdRouteImport.update({
+  id: '/api/sections/$storageId',
+  path: '/api/sections/$storageId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/editor/search': typeof EditorSearchRoute
   '/editor/settings': typeof EditorSettingsRoute
   '/editor/': typeof EditorIndexRoute
+  '/api/sections/$storageId': typeof ApiSectionsStorageIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -93,6 +100,7 @@ export interface FileRoutesByTo {
   '/editor/search': typeof EditorSearchRoute
   '/editor/settings': typeof EditorSettingsRoute
   '/editor': typeof EditorIndexRoute
+  '/api/sections/$storageId': typeof ApiSectionsStorageIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -106,6 +114,7 @@ export interface FileRoutesById {
   '/editor/search': typeof EditorSearchRoute
   '/editor/settings': typeof EditorSettingsRoute
   '/editor/': typeof EditorIndexRoute
+  '/api/sections/$storageId': typeof ApiSectionsStorageIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -120,6 +129,7 @@ export interface FileRouteTypes {
     | '/editor/search'
     | '/editor/settings'
     | '/editor/'
+    | '/api/sections/$storageId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -131,6 +141,7 @@ export interface FileRouteTypes {
     | '/editor/search'
     | '/editor/settings'
     | '/editor'
+    | '/api/sections/$storageId'
   id:
     | '__root__'
     | '/'
@@ -143,6 +154,7 @@ export interface FileRouteTypes {
     | '/editor/search'
     | '/editor/settings'
     | '/editor/'
+    | '/api/sections/$storageId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -150,6 +162,7 @@ export interface RootRouteChildren {
   EditorRouteRoute: typeof EditorRouteRouteWithChildren
   ForgotRouteRoute: typeof ForgotRouteRoute
   LoginRouteRoute: typeof LoginRouteRoute
+  ApiSectionsStorageIdRoute: typeof ApiSectionsStorageIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -224,6 +237,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EditorSettingsRouteImport
       parentRoute: typeof EditorRouteRoute
     }
+    '/api/sections/$storageId': {
+      id: '/api/sections/$storageId'
+      path: '/api/sections/$storageId'
+      fullPath: '/api/sections/$storageId'
+      preLoaderRoute: typeof ApiSectionsStorageIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -254,6 +274,7 @@ const rootRouteChildren: RootRouteChildren = {
   EditorRouteRoute: EditorRouteRouteWithChildren,
   ForgotRouteRoute: ForgotRouteRoute,
   LoginRouteRoute: LoginRouteRoute,
+  ApiSectionsStorageIdRoute: ApiSectionsStorageIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

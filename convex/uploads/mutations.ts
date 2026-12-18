@@ -201,6 +201,8 @@ async function replaceSections(
   storageId: Id<"_storage">,
 ) {
   await ctx.db.patch("uploads", upload._id, { storageId });
+  // clients holding the previous file keep downloading it until it is deleted
+  await ctx.db.insert("replacedSections", { storageId: upload.storageId });
   await ctx.scheduler.runAfter(
     REPLACED_SECTIONS_TTL,
     internal.uploads.mutations.deleteStorage,
@@ -214,7 +216,14 @@ async function replaceSections(
 export const deleteStorage = internalMutation({
   args: { storageId: v.id("_storage") },
   handler: async (ctx, { storageId }) => {
-    await ctx.storage.delete(storageId);
+    const replaced = await ctx.db
+      .query("replacedSections")
+      .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+      .collect();
+    await Promise.all([
+      ...replaced.map((r) => ctx.db.delete("replacedSections", r._id)),
+      ctx.storage.delete(storageId),
+    ]);
   },
 });
 
