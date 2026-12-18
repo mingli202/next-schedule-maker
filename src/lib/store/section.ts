@@ -1,10 +1,12 @@
 import { convexQuery } from "@convex-dev/react-query";
+import { createServerOnlyFn } from "@tanstack/react-start";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "convex/_generated/api";
 import type { OfficialSemesterPeriod } from "convex/schedules/semester";
 import { useDeferredValue, useMemo } from "react";
 import { ZodError } from "zod";
 import { useUserUploads } from "src/hooks/useUserUploads";
+import { sectionsPath } from "src/lib/sections-url";
 import { SectionByIdSchema, type SectionStore } from "src/types";
 import type { Section } from "src/types/generated";
 import {
@@ -31,13 +33,53 @@ const EMPTY_SECTION_STORE: RawSectionStore = {
   sectionsById: {},
 };
 
-async function fetchSections(storageUrl: string, signal?: AbortSignal) {
-  const res = await fetch(storageUrl, { signal });
+async function fetchSections(url: string, signal?: AbortSignal) {
+  const res = await fetch(url, { signal });
   if (!res.ok) {
     throw new Error(`Failed to fetch sections (${res.status})`);
   }
 
   return SectionByIdSchema.parse(await res.json());
+}
+
+/**
+ * The origin whose CDN the server fetches the sections from: the production
+ * domain, a fixed one so a request's Host header can't pick what is cached for
+ * every request. Elsewhere (local, previews behind Vercel's deployment
+ * protection) the server fetches from Convex
+ * */
+const cdnOrigin = createServerOnlyFn(() =>
+  process.env.VERCEL_ENV === "production" &&
+  process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : null,
+);
+
+/**
+ * On the server: the sections from the production CDN, from Convex if it
+ * fails. A new or cold-started function has an empty {@link serverSections}
+ * */
+async function fetchSectionsFromCdn(
+  source: SectionsSource,
+  signal: AbortSignal,
+) {
+  const origin = cdnOrigin();
+
+  if (origin) {
+    try {
+      return await fetchSections(
+        new URL(sectionsPath(source.storageId), origin).toString(),
+        signal,
+      );
+    } catch (error) {
+      if (signal.aborted) {
+        throw error;
+      }
+      console.warn("Failed to fetch sections from the CDN", error);
+    }
+  }
+
+  return fetchSections(source.storageUrl, signal);
 }
 
 /** Most sources whose sections the server keeps */
@@ -49,7 +91,7 @@ const SERVER_CACHE_SIZE = 4;
 const SERVER_FETCH_TIMEOUT_MS = 15_000;
 
 /**
- * Server only: the sections of each storage URL. Every request has its own
+ * Server only: the sections of each storage file. Every request has its own
  * query client, each request downloaded and parsed the whole file again before
  * it could render. A Convex storage URL is a file that never changes
  * */
@@ -58,18 +100,18 @@ const serverSections = new Map<
   Promise<RawSectionStore["sectionsById"]>
 >();
 
-function fetchSectionsOnServer(storageUrl: string) {
-  let sections = serverSections.get(storageUrl);
+function fetchSectionsOnServer(source: SectionsSource) {
+  let sections = serverSections.get(source.storageId);
 
   if (!sections) {
     // not aborted with a request, other requests may wait for it. On timeout
     // it rejects and is dropped below, the next request downloads it again
-    sections = fetchSections(
-      storageUrl,
+    sections = fetchSectionsFromCdn(
+      source,
       AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
     );
-    serverSections.set(storageUrl, sections);
-    sections.catch(() => serverSections.delete(storageUrl));
+    serverSections.set(source.storageId, sections);
+    sections.catch(() => serverSections.delete(source.storageId));
 
     if (serverSections.size > SERVER_CACHE_SIZE) {
       const oldest = serverSections.keys().next().value;
@@ -88,7 +130,7 @@ function fetchSectionsOnServer(storageUrl: string) {
  * */
 export function sectionStoreQueryOptions(source: SectionsSource | null) {
   return queryOptions({
-    queryKey: [SECTION_STORE_KEY, source?.id ?? "none", source?.storageUrl],
+    queryKey: [SECTION_STORE_KEY, source?.id ?? "none", source?.storageId],
     queryFn: async ({ signal }): Promise<RawSectionStore> => {
       if (!source) {
         return EMPTY_SECTION_STORE;
@@ -99,8 +141,9 @@ export function sectionStoreQueryOptions(source: SectionsSource | null) {
         filename: source.displayName,
         sectionsById:
           typeof window === "undefined"
-            ? await fetchSectionsOnServer(source.storageUrl)
-            : await fetchSections(source.storageUrl, signal),
+            ? await fetchSectionsOnServer(source)
+            : // the CDN-cached copy, see routes/api/sections
+              await fetchSections(sectionsPath(source.storageId), signal),
       };
     },
     select: toSectionStore,

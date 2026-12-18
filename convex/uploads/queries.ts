@@ -1,3 +1,4 @@
+import { v } from "convex/values";
 import { query, QueryCtx } from "../_generated/server";
 import { getUserIdFromFirebaseId } from "../user/helpers";
 import { OfficialUploadData, UploadData, UserUploadData } from "../types";
@@ -149,6 +150,29 @@ async function getUploadData(
   return {
     displayName: userOrOfficialUpload.displayName,
     semester: upload.semester,
+    storageId: upload.storageId,
     storageUrl,
   } satisfies UploadData;
 }
+
+/**
+ * The download URL of an upload's sections file, null when the id is not the
+ * file of an upload. For the CDN-cached /api/sections/<storageId> route: only
+ * an upload's file can be served through it
+ * */
+export const getSectionsUrl = query({
+  args: { storageId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const storageId = ctx.db.system.normalizeId("_storage", args.storageId);
+    if (!storageId) {
+      return null;
+    }
+
+    const upload = await ctx.db
+      .query("uploads")
+      .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+      .first();
+
+    return upload ? ctx.storage.getUrl(storageId) : null;
+  },
+});

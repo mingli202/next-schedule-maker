@@ -46,6 +46,7 @@ const text = await Bun.file(FIXTURE_PATH).text();
   };
   const { select } = sectionStoreQueryOptions({
     id: "bench",
+    storageId: "bench",
     storageUrl: "bench",
   } as SectionsSource);
   if (!select) throw new Error("the section store query has no select");

@@ -16,6 +16,8 @@ export type SectionsSource = {
   key: SourceKey;
   /** react-query cache id */
   id: Id<"officialUploads"> | Id<"userUploads">;
+  /** the sections file, see routes/api/sections */
+  storageId: Id<"_storage">;
   storageUrl: string;
   semester: string;
   displayName: string;
@@ -45,6 +47,7 @@ export function officialToSource(official: OfficialUploadData): SectionsSource {
   return {
     key: OFFICIAL_SOURCE_KEY,
     id: official.officialUploadId,
+    storageId: official.storageId,
     storageUrl: official.storageUrl,
     semester: official.semester,
     displayName: official.displayName,
@@ -56,6 +59,7 @@ export function userUploadToSource(upload: UserUploadData): SectionsSource {
   return {
     key: `upload:${upload.userUploadId}`,
     id: upload.userUploadId,
+    storageId: upload.storageId,
     storageUrl: upload.storageUrl,
     semester: upload.semester,
     displayName: upload.displayName,
