@@ -15,6 +15,12 @@ if (!upload?.storageUrl) {
   console.error("The deployment has no official upload");
   process.exit(1);
 }
+if (!upload.storageId) {
+  console.error(
+    "The deployment doesn't return the storageId yet, push the functions first",
+  );
+  process.exit(1);
+}
 
 const res = await fetch(upload.storageUrl);
 if (!res.ok) throw new Error(`Failed to fetch sections (${res.status})`);

@@ -60,6 +60,14 @@ const schema = defineSchema({
     .index("by_hash_parserVersion", ["hash", "parserVersion"])
     .index("by_storageId", ["storageId"]),
 
+  /**
+   * Sections files a refresh replaced, still served at /api/sections until
+   * their deletion, see REPLACED_SECTIONS_TTL
+   * */
+  replacedSections: defineTable({
+    storageId: v.id("_storage"),
+  }).index("by_storageId", ["storageId"]),
+
   ratings: defineTable(Rating).index("by_prof", ["prof"]),
 
   officialUploads: defineTable({

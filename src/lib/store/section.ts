@@ -56,39 +56,58 @@ const cdnOrigin = createServerOnlyFn(() =>
 );
 
 /**
- * On the server: the sections from the production CDN, from Convex if it
- * fails. A new or cold-started function has an empty {@link serverSections}
+ * Longest wait for the CDN's copy. Short: on a miss the route itself waits on
+ * Convex, falling back to Convex directly is the better bet by then
  * */
-async function fetchSectionsFromCdn(
-  source: SectionsSource,
-  signal: AbortSignal,
-) {
+const CDN_FETCH_TIMEOUT_MS = 8_000;
+/**
+ * Longest wait for Convex. The download is shared by every request for that
+ * source, a hung one would hold them all
+ * */
+const CONVEX_FETCH_TIMEOUT_MS = 15_000;
+/**
+ * How long the server skips the CDN after it failed, e.g. the production
+ * domain challenges or doesn't serve the route: each request would pay the
+ * failed round trip first
+ * */
+const CDN_BACKOFF_MS = 5 * 60_000;
+let cdnFailedAt = -Infinity;
+
+/**
+ * On the server: the sections from the production CDN, from Convex if it
+ * fails. A new or cold-started function has an empty {@link serverSections}.
+ * Each attempt has its own timeout, a slow CDN leaves Convex its full time
+ * */
+async function fetchSectionsFromCdn(source: SectionsSource) {
   const origin = cdnOrigin();
 
-  if (origin) {
+  if (origin && Date.now() - cdnFailedAt > CDN_BACKOFF_MS) {
     try {
       return await fetchSections(
         new URL(sectionsPath(source.storageId), origin).toString(),
-        signal,
+        AbortSignal.timeout(CDN_FETCH_TIMEOUT_MS),
       );
     } catch (error) {
-      if (signal.aborted) {
+      if (error instanceof ZodError) {
+        // the same file from Convex won't parse either
         throw error;
       }
-      console.warn("Failed to fetch sections from the CDN", error);
+      cdnFailedAt = Date.now();
+      console.warn(
+        `Failed to fetch sections from the CDN, skipping it for ${CDN_BACKOFF_MS / 60_000} minutes`,
+        error,
+      );
     }
   }
 
-  return fetchSections(source.storageUrl, signal);
+  return fetchSections(
+    source.storageUrl,
+    AbortSignal.timeout(CONVEX_FETCH_TIMEOUT_MS),
+  );
 }
 
 /** Most sources whose sections the server keeps */
 const SERVER_CACHE_SIZE = 4;
-/**
- * Longest wait for a source's sections on the server: the download is shared
- * by every request for that source, a hung one would hold them all
- * */
-const SERVER_FETCH_TIMEOUT_MS = 15_000;
 
 /**
  * Server only: the sections of each storage file. Every request has its own
@@ -106,10 +125,7 @@ function fetchSectionsOnServer(source: SectionsSource) {
   if (!sections) {
     // not aborted with a request, other requests may wait for it. On timeout
     // it rejects and is dropped below, the next request downloads it again
-    sections = fetchSectionsFromCdn(
-      source,
-      AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
-    );
+    sections = fetchSectionsFromCdn(source);
     serverSections.set(source.storageId, sections);
     sections.catch(() => serverSections.delete(source.storageId));
 

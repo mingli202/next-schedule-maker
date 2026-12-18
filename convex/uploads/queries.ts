@@ -156,9 +156,9 @@ async function getUploadData(
 }
 
 /**
- * The download URL of an upload's sections file, null when the id is not the
- * file of an upload. For the CDN-cached /api/sections/<storageId> route: only
- * an upload's file can be served through it
+ * The download URL of an upload's sections file, or of one a refresh replaced
+ * and that is not deleted yet. null for any other id. For the CDN-cached
+ * /api/sections/<storageId> route: only these files can be served through it
  * */
 export const getSectionsUrl = query({
   args: { storageId: v.string() },
@@ -168,11 +168,17 @@ export const getSectionsUrl = query({
       return null;
     }
 
-    const upload = await ctx.db
-      .query("uploads")
-      .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
-      .first();
+    const [upload, replaced] = await Promise.all([
+      ctx.db
+        .query("uploads")
+        .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+        .first(),
+      ctx.db
+        .query("replacedSections")
+        .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+        .first(),
+    ]);
 
-    return upload ? ctx.storage.getUrl(storageId) : null;
+    return upload || replaced ? ctx.storage.getUrl(storageId) : null;
   },
 });
